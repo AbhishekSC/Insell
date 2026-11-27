@@ -610,6 +610,7 @@ export default function AppShell({
   hideHero = false,
   hideBottomNav = false,
   hideMobileHeader = false,
+  hideHeader = false,
   autoHideHeaderOnScroll = false,
   showBackButton = false,
   marketplaceSearch = "",
@@ -1062,7 +1063,7 @@ export default function AppShell({
     >
       <header
         ref={headerRef}
-        className={`${hideMobileHeader ? (onMarketplaceSearchChange ? "hidden xl:block " : showBackButton ? "hidden lg:block " : "hidden ") : ""}z-30 ${autoHideHeaderOnScroll ? "fixed inset-x-0 top-0 xl:sticky" : "sticky top-0"} ${isMarketplaceShell ? "border-b border-base-300 bg-base-100/95 backdrop-blur" : "border-b border-base-300/70 bg-base-100/75 backdrop-blur-2xl"} ${
+        className={`${hideHeader ? "hidden " : hideMobileHeader ? (onMarketplaceSearchChange ? "hidden xl:block " : showBackButton ? "hidden lg:block " : "hidden ") : ""}z-30 ${autoHideHeaderOnScroll ? "fixed inset-x-0 top-0 xl:sticky" : "sticky top-0"} ${isMarketplaceShell ? "border-b border-base-300 bg-base-100/95 backdrop-blur" : "border-b border-base-300/70 bg-base-100/75 backdrop-blur-2xl"} ${
           autoHideHeaderOnScroll
             ? `transition-transform duration-300 ease-out will-change-transform xl:!translate-y-0 ${headerHiddenByScroll ? "-translate-y-full" : "translate-y-0"}`
             : ""
@@ -1371,8 +1372,8 @@ export default function AppShell({
         <div className="xl:hidden" style={{ height: headerHeight }} />
       )}
 
-      {/* Back + title bar for hideMobileHeader pages (without showBackButton) */}
-      {hideMobileHeader && !showBackButton && !onMarketplaceSearchChange && (
+      {/* Back + title bar for hideMobileHeader/hideHeader pages (without showBackButton) */}
+      {(hideMobileHeader || hideHeader) && !showBackButton && !onMarketplaceSearchChange && (
         <div className={`sticky top-0 z-20 flex items-center gap-3 border-b border-base-300 bg-base-100/95 backdrop-blur px-4 py-3 ${isMarketplaceShell ? "max-w-[1440px] mx-auto" : "max-w-7xl mx-auto"}`}>
           <button
             type="button"
@@ -1388,7 +1389,7 @@ export default function AppShell({
       )}
 
       <main
-        className={`mx-auto w-full ${hideMobileHeader ? (onMarketplaceSearchChange ? "px-0 pt-0 xl:px-4 xl:pt-6" : "px-0 pt-0") : "px-4 pt-6 sm:px-6"} ${isMarketplaceShell ? "max-w-[1440px]" : "max-w-7xl"} ${
+        className={`mx-auto w-full ${hideHeader ? "px-0 pt-0" : hideMobileHeader ? (onMarketplaceSearchChange ? "px-0 pt-0 xl:px-4 xl:pt-6" : "px-0 pt-0") : "px-4 pt-6 sm:px-6"} ${isMarketplaceShell ? "max-w-[1440px]" : "max-w-7xl"} ${
           lockPageScroll ? "xl:flex xl:h-[calc(100dvh-4.75rem)] xl:flex-col xl:overflow-hidden" : "pb-24 md:pb-8"
         }`}
       >
@@ -1403,7 +1404,7 @@ export default function AppShell({
         ) : null}
 
         {showBackButton ? (
-          <div className="overflow-hidden lg:rounded-2xl lg:border lg:border-base-300/70 lg:bg-base-100 lg:shadow-sm">
+          <div className={`${hideHeader ? "" : "overflow-hidden"} lg:rounded-2xl lg:border lg:border-base-300/70 lg:bg-base-100 lg:shadow-sm`}>
             <div className="sticky top-0 z-20 flex items-center gap-3 border-b border-base-300 bg-base-100/95 backdrop-blur px-4 py-3">
               <button
                 type="button"
