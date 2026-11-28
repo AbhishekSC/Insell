@@ -2,7 +2,7 @@ import { logger } from "../utils/logger.js";
 import redisClient from "../config/redisClient.config.js";
 
 const WINDOW_MS = 60 * 1000; // 1 minute
-const MAX_REQUESTS = 300; // 300 req/min per IP — generous for SPA polling
+const MAX_REQUESTS = Number(process.env.RATE_LIMIT_MAX) || 300;
 
 const inMemoryStore = new Map();
 

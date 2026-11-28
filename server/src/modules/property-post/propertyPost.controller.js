@@ -407,6 +407,18 @@ export async function getPropertyFeed(req, res) {
         { $or: [{ status: "PUBLISHED" }, { status: { $exists: false } }, { status: null }] },
         { $or: [{ visibility: "PUBLIC" }, { visibility: { $exists: false } }, { visibility: null }] },
       ];
+      // Anything this user dismissed stays out of every feed tab.
+      if (currentUserId) {
+        try {
+          const dismissed = await PersonalizationService.getSuppressedPostIds(currentUserId);
+          const dismissedIds = [...dismissed].filter((id) => mongoose.Types.ObjectId.isValid(id));
+          if (dismissedIds.length) {
+            filter.$and.push({ _id: { $nin: dismissedIds.map((id) => new mongoose.Types.ObjectId(id)) } });
+          }
+        } catch (error) {
+          logger.warn("Failed to apply dismissed-post filter:", error?.message);
+        }
+      }
     }
 
     if (category === "near me") {
@@ -1287,13 +1299,14 @@ export async function recordMicroEngagement(req, res) {
     if (engagementType) {
       await CardCTRService.recordWeightedEngagement(String(userId), String(postId), engagementType, meta);
       if (engagementType === "not_interested") {
-        try {
-          const suppressKey = `user:${userId}:suppressed_reco`;
-          const existing = await redisClient.get(suppressKey);
-          const ids = existing ? JSON.parse(existing) : [];
-          ids.push(String(postId));
-          await redisClient.setEx(suppressKey, 86400 * 7, JSON.stringify(ids));
-        } catch {}
+        // A durable dismiss — hides the post on every surface (feed, reco,
+        // trending) for the full suppression window, not a 7-day Redis list.
+        const reason = ["wrong_area", "too_expensive", "wrong_type", "not_interested"].includes(req.body?.reason)
+          ? req.body.reason
+          : "not_interested";
+        await PersonalizationService.recordRecoEvents(userId, [
+          { post: String(postId), event: "dismiss", reason, context: "feed" },
+        ]).catch(() => {});
       }
     }
     return sendSuccessResponse(res, 200, "Micro-engagement recorded");

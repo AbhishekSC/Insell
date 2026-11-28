@@ -243,7 +243,8 @@ export const adminCreditCoins = async (req, res) => {
     const result = await service.adminCreditCoins({
       userId: req.params.id,
       amount: req.body.amount,
-      reason: req.body.reason,
+      reasonType: req.body.reasonType,
+      note: req.body.note,
       adminId: req.user._id,
       adminEmail: req.user.email,
     });
@@ -281,10 +282,11 @@ export const adminGetUserWallet = async (req, res) => {
 
 export const adminGetCoinHistory = async (req, res) => {
   try {
-    const { transactions, totalCoinsGranted, pagination } = await service.getCoinHistory(req.query);
+    const { transactions, totalCoinsGranted, counts, pagination } = await service.getCoinHistory(req.query);
     return sendSuccessResponse(res, 200, "Coin grant history fetched", {
       transactions,
       totalCoinsGranted,
+      counts,
       pagination: paginationWithPages(pagination),
     });
   } catch (error) {
@@ -342,6 +344,19 @@ export const downloadPropertyBill = async (req, res) => {
 };
 
 // ── PG Owner Approval ────────────────────────────────────────────────
+
+export const downloadPgOwnerProof = async (req, res) => {
+  try {
+    const result = await service.getPgOwnerProofDownloadUrl(req.params.id);
+    const err = handleServiceError(res, result);
+    if (err) return err;
+
+    return res.redirect(result.redirectUrl);
+  } catch (error) {
+    logger.error("Error generating PG owner proof download URL:", error);
+    return sendErrorResponse(res, 500, "Failed to download property proof");
+  }
+};
 
 export async function getPendingPgOwners(req, res) {
   try {

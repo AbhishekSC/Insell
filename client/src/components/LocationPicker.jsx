@@ -169,7 +169,7 @@ export default function LocationPicker({ onLocationChange, initialPosition }) {
     : [20.5937, 78.9629]; // Default India center
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 w-full space-y-4 overflow-hidden">
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -182,13 +182,13 @@ export default function LocationPicker({ onLocationChange, initialPosition }) {
         </button>
       </div>
 
-      <div className="relative h-[300px] w-full rounded-xl border border-base-300 overflow-hidden">
+      <div className="relative h-[200px] sm:h-[300px] w-full max-w-full rounded-xl border border-base-300 overflow-hidden">
         <MapErrorBoundary>
           <MapContainer
             key={`map-${instanceId}`}
             center={centerCoords}
             zoom={position ? 13 : 5}
-            style={{ height: "100%", width: "100%" }}
+            style={{ height: "100%", width: "100%", maxWidth: "100%" }}
           >
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'

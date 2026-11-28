@@ -570,7 +570,7 @@ export default function PropertyDetailPage() {
 
   if (isLoading) {
     return (
-      <AppShell showBackButton title="Property Details">
+      <AppShell hideHeader hideHero showBackButton title="Property Details">
         <div className="flex items-center justify-center min-h-[50vh]">
           <div className="loading loading-spinner loading-lg"></div>
         </div>
@@ -580,7 +580,7 @@ export default function PropertyDetailPage() {
 
   if (!postData) {
     return (
-      <AppShell showBackButton title="Property Details">
+      <AppShell hideHeader hideHero showBackButton title="Property Details">
         <div className="flex items-center justify-center min-h-[50vh]">
           <p className="text-base-content/60">Property not found</p>
         </div>
@@ -770,7 +770,7 @@ export default function PropertyDetailPage() {
   })();
 
   return (
-    <AppShell hideHero hideMobileHeader showBackButton title="Property Details">
+    <AppShell hideHero hideHeader showBackButton title="Property Details">
       <SEO title={postData?.title || "Property Details"} description={postData?.description?.slice(0, 160)} path={"/property/" + id} />
       <div className="min-h-screen bg-base-200">
         {/* Fullscreen Image Modal */}
@@ -2114,48 +2114,38 @@ export default function PropertyDetailPage() {
 
             {/* Sidebar */}
             <div className="lg:col-span-1">
-              <div className="lg:sticky lg:top-24 space-y-6">
+              <div className="lg:sticky lg:top-16 space-y-4">
                 {/* Seller Profile Card */}
-                <div className="bg-base-100 rounded-2xl shadow-sm border border-base-300 p-6">
-                  <Link to={`/users/${postData.author?._id}`} className="flex items-center gap-4 mb-6 group">
-                    <div className="size-20 rounded-full bg-gradient-to-br from-primary to-secondary p-0.5">
+                <div className="bg-base-100 rounded-2xl shadow-sm border border-base-300 p-5">
+                  <Link to={`/users/${postData.author?._id}`} className="flex items-center gap-3 group">
+                    <div className="size-14 shrink-0 rounded-full bg-gradient-to-br from-primary to-secondary p-0.5">
                       <div className="size-full rounded-full bg-base-100 p-0.5">
                         {postData.author?.profilePic ? (
                           <img src={postData.author.profilePic} alt={postData.author.fullName} loading="lazy" className="w-full h-full rounded-full object-cover" />
                         ) : (
                           <div className="flex h-full w-full items-center justify-center bg-base-200 rounded-full">
-                            <span className="text-2xl font-bold text-base-content/70">{postData.author?.fullName?.charAt(0) || "U"}</span>
+                            <span className="text-lg font-bold text-base-content/70">{postData.author?.fullName?.charAt(0) || "U"}</span>
                           </div>
                         )}
                       </div>
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="text-xl font-bold text-base-content truncate group-hover:text-primary transition-colors">
-                          {postData.author?.fullName || "Unknown"}
-                        </p>
-                      </div>
-                      <p className="text-sm text-base-content/70">
-                        {titleCase(postData.author?.activeRole || postData.author?.primaryRole || postData.authorRole) || "Property Owner"}
+                      <p className="text-base font-bold text-base-content truncate group-hover:text-primary transition-colors">
+                        {postData.author?.fullName || "Unknown"}
                       </p>
-                      {postData.author?.city && (
-                        <p className="text-xs text-base-content/50 mt-0.5 flex items-center gap-1">
-                          <MapPin className="size-3" />
-                          {postData.author.city}
-                        </p>
-                      )}
+                      <p className="text-xs text-base-content/60">
+                        {titleCase(postData.author?.activeRole || postData.author?.primaryRole || postData.authorRole) || "Property Owner"}
+                        {postData.author?.city && <span> · {postData.author.city}</span>}
+                      </p>
                     </div>
                   </Link>
 
                   {(() => {
                     const trust = getSellerTrustSignals(postData.author);
                     return trust.length > 0 ? (
-                      <div className="mb-6 -mt-2 flex flex-wrap gap-1.5">
+                      <div className="mt-3 flex flex-wrap gap-1.5">
                         {trust.map((s) => (
-                          <span
-                            key={s.key}
-                            className={`rounded-full ${s.color} px-2.5 py-1 text-[11px] font-semibold ${s.textColor}`}
-                          >
+                          <span key={s.key} className={`rounded-full ${s.color} px-2 py-0.5 text-[10px] font-semibold ${s.textColor}`}>
                             {s.label}
                           </span>
                         ))}
@@ -2164,193 +2154,220 @@ export default function PropertyDetailPage() {
                   })()}
 
                   {electricityBillUrl && electricityBillStatus === "VERIFIED" && (
-                    <div className="mb-4 flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-xs font-semibold text-success">
-                      <ShieldCheck className="size-4 shrink-0" />
-                      <span>Address Verified via Electricity Bill</span>
+                    <div className="mt-3 flex items-center gap-2 rounded-lg bg-success/10 px-3 py-1.5 text-[11px] font-semibold text-success">
+                      <ShieldCheck className="size-3.5 shrink-0" />
+                      Address Verified via Electricity Bill
                     </div>
                   )}
                   {electricityBillUrl && electricityBillStatus === "PENDING" && (
-                    <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-600 dark:text-amber-400">
-                      <Clock className="size-4 shrink-0" />
-                      <span>Address Verification Under Review</span>
+                    <div className="mt-3 flex items-center gap-2 rounded-lg bg-amber-500/10 px-3 py-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                      <Clock className="size-3.5 shrink-0" />
+                      Address Verification Under Review
                     </div>
                   )}
 
-                  <div className="space-y-3">
+                  {/* Contact buttons */}
+                  <div className="mt-4 grid grid-cols-2 gap-2">
                     {postData.author?.mobileNumber && (
                       <>
                         <a
                           href={`tel:${postData.author.mobileNumber}`}
-                          className="w-full py-3 px-4 bg-primary hover:bg-primary text-white font-semibold rounded-xl transition-colors flex items-center justify-center gap-2"
+                          className="flex items-center justify-center gap-1.5 rounded-xl bg-primary py-2.5 text-sm font-semibold text-white hover:bg-primary/90 transition-colors"
                         >
-                          <Phone className="size-5" />
-                          {postData.author.mobileNumber}
+                          <Phone className="size-4" />
+                          Call
                         </a>
                         <a
                           href={`https://wa.me/${postData.author.mobileNumber.replace(/\D/g, "")}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="w-full py-3 px-4 bg-success hover:bg-success text-white font-semibold rounded-xl transition-colors flex items-center justify-center gap-2"
+                          className="flex items-center justify-center gap-1.5 rounded-xl bg-success py-2.5 text-sm font-semibold text-white hover:bg-success/90 transition-colors"
                         >
-                          <MessageCircle className="size-5" />
+                          <MessageCircle className="size-4" />
                           WhatsApp
                         </a>
                       </>
-                    )}
-                    {alternativeMobile && (
-                      <a
-                        href={`tel:${alternativeMobile}`}
-                        className="w-full py-3 px-4 bg-base-200 hover:bg-base-300 text-base-content font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 text-sm"
-                      >
-                        <Phone className="size-4" />
-                        Alt: {alternativeMobile}
-                      </a>
                     )}
                     {!isOwner && (
                       connectionStatus === "friends" ? (
                         <Link
                           to={`/marketplace?section=chat&userId=${postData.author?._id}`}
-                          className="w-full py-3 px-4 bg-base-100 border-2 border-primary text-primary font-semibold rounded-xl hover:bg-primary/10 transition-colors flex items-center justify-center gap-2"
+                          className="flex items-center justify-center gap-1.5 rounded-xl border-2 border-primary py-2.5 text-sm font-semibold text-primary hover:bg-primary/5 transition-colors"
                         >
-                          <MessageCircle className="size-5" />
+                          <MessageCircle className="size-4" />
                           Chat
                         </Link>
                       ) : connectionStatus === "pending_sent" ? (
-                        <button
-                          type="button"
-                          disabled
-                          className="w-full py-3 px-4 bg-base-200 text-base-content/60 font-semibold rounded-xl flex items-center justify-center gap-2 cursor-not-allowed"
-                        >
+                        <button type="button" disabled className="flex items-center justify-center gap-1.5 rounded-xl bg-base-200 py-2.5 text-sm font-medium text-base-content/50 cursor-not-allowed">
                           Request Sent
                         </button>
                       ) : connectionStatus === "pending_received" ? (
-                        <Link
-                          to="/connections"
-                          className="w-full py-3 px-4 bg-primary text-white font-semibold rounded-xl hover:bg-primary transition-colors flex items-center justify-center gap-2"
-                        >
-                          Respond to Request
+                        <Link to="/connections" className="flex items-center justify-center gap-1.5 rounded-xl bg-primary py-2.5 text-sm font-semibold text-white hover:bg-primary/90 transition-colors">
+                          Respond
                         </Link>
                       ) : (
                         <button
                           type="button"
                           onClick={() => sendConnectionRequest()}
                           disabled={isConnecting}
-                          className="w-full py-3 px-4 bg-base-100 border-2 border-primary text-primary font-semibold rounded-xl hover:bg-primary/10 transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
+                          className="flex items-center justify-center gap-1.5 rounded-xl border-2 border-primary py-2.5 text-sm font-semibold text-primary hover:bg-primary/5 transition-colors disabled:opacity-60"
                         >
-                          <UserRoundPlus className="size-5" />
-                          {isConnecting ? "Connecting..." : "Connect"}
+                          <UserRoundPlus className="size-4" />
+                          Connect
                         </button>
                       )
                     )}
                     <Link
                       to={`/users/${postData.author?._id}`}
-                      className="w-full py-3 px-4 bg-base-100 border border-base-300 text-base-content font-semibold rounded-xl hover:bg-base-200 transition-colors flex items-center justify-center gap-2"
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-base-300 py-2.5 text-sm font-medium text-base-content hover:bg-base-200 transition-colors"
                     >
-                      <Users className="size-5" />
-                      View Profile
+                      <Users className="size-4" />
+                      Profile
                     </Link>
+                  </div>
+                  {alternativeMobile && (
+                    <a
+                      href={`tel:${alternativeMobile}`}
+                      className="mt-2 flex items-center justify-center gap-1.5 rounded-xl bg-base-200 py-2 text-xs font-medium text-base-content/70 hover:bg-base-300 transition-colors"
+                    >
+                      <Phone className="size-3.5" />
+                      Alt: {alternativeMobile}
+                    </a>
+                  )}
+                </div>
+
+                {/* Quick Actions — compact row */}
+                <div className="bg-base-100 rounded-2xl shadow-sm border border-base-300 px-3 py-2.5">
+                  <div className="flex items-center justify-around">
+                    <button
+                      className={`flex flex-col items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-medium transition-colors ${
+                        postData.isLikedByMe ? 'text-error' : 'text-base-content/60 hover:text-error'
+                      }`}
+                      onClick={() => toggleLike(postData._id)}
+                    >
+                      <Heart className={`size-5 ${postData.isLikedByMe ? 'fill-current' : ''}`} />
+                      {postData.isLikedByMe ? 'Liked' : 'Like'}
+                    </button>
+                    <button
+                      className={`flex flex-col items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-medium transition-colors ${
+                        postData.isSavedByMe ? 'text-primary' : 'text-base-content/60 hover:text-primary'
+                      }`}
+                      onClick={() => toggleSave(postData._id)}
+                    >
+                      {postData.isSavedByMe ? <BookmarkCheck className="size-5" /> : <Bookmark className="size-5" />}
+                      {postData.isSavedByMe ? 'Saved' : 'Save'}
+                    </button>
+                    <button
+                      className="flex flex-col items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-medium text-base-content/60 hover:text-primary transition-colors"
+                      onClick={() => setShowShareModal(true)}
+                    >
+                      <Share2 className="size-5" />
+                      Share
+                    </button>
+                    {!isOwner && (
+                      <button
+                        className="flex flex-col items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-medium text-base-content/60 hover:text-error transition-colors"
+                        onClick={() => setShowReportModal(true)}
+                      >
+                        <Flag className="size-5" />
+                        Report
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {/* Quick Actions */}
-                <div className="bg-base-100 rounded-2xl shadow-sm border border-base-300 p-6 space-y-3">
-                  <button
-                    className={`w-full py-3 px-4 rounded-xl font-semibold transition-colors flex items-center justify-center gap-2 ${
-                      postData.isLikedByMe
-                        ? 'bg-error/10 text-error border border-error/30'
-                        : 'bg-base-100 text-base-content border border-base-300 hover:bg-base-200'
-                    }`}
-                    onClick={() => toggleLike(postData._id)}
-                  >
-                    <Heart className={`size-5 ${postData.isLikedByMe ? 'fill-current' : ''}`} />
-                    {postData.isLikedByMe ? 'Liked' : 'Like'}
-                  </button>
-                  <button
-                    className={`w-full py-3 px-4 rounded-xl font-semibold transition-colors flex items-center justify-center gap-2 ${
-                      postData.isSavedByMe
-                        ? 'bg-primary/10 text-primary border border-primary/30'
-                        : 'bg-base-100 text-base-content border border-base-300 hover:bg-base-200'
-                    }`}
-                    onClick={() => toggleSave(postData._id)}
-                  >
-                    {postData.isSavedByMe ? <BookmarkCheck className="size-5" /> : <Bookmark className="size-5" />}
-                    {postData.isSavedByMe ? 'Saved' : 'Save'}
-                  </button>
-
-                  {!isOwner && !isRequirementPost && postData.price > 0 && (
+                {/* Price Alert */}
+                {!isOwner && !isRequirementPost && postData.price > 0 && (
+                  <div className="bg-base-100 rounded-2xl shadow-sm border border-base-300 px-4 py-3.5">
                     <PriceAlertButton postId={postData._id} currentPrice={postData.price} />
-                  )}
+                  </div>
+                )}
 
-                  <button
-                    className="w-full py-3 px-4 bg-base-100 text-base-content border border-base-300 font-semibold rounded-xl hover:bg-base-200 transition-colors flex items-center justify-center gap-2"
-                    onClick={() => setShowShareModal(true)}
-                  >
-                    <Share2 className="size-5" />
-                    Share
-                  </button>
-
-                  {!isOwner && isPgPost && (!myBooking || myBooking.status === "rejected") && (
-                    <button
-                      className="w-full py-3 px-4 bg-primary text-white font-semibold rounded-xl hover:bg-primary/90 transition-colors flex items-center justify-center gap-2"
-                      onClick={() => setShowPgBookingModal(true)}
-                    >
-                      <Home className="size-5" />
-                      {myBooking?.status === "rejected" ? "Re-apply to This PG" : "Book This PG"}
-                    </button>
-                  )}
-                  {!isOwner && isPgPost && myBooking && (
-                    <div className={`w-full rounded-xl border p-4 space-y-2 ${
-                      myBooking.status === "pending" ? "border-warning/40 bg-warning/10" :
-                      myBooking.status === "active" ? "border-success/40 bg-success/10" :
-                      myBooking.status === "rejected" ? "border-error/40 bg-error/10" :
-                      "border-primary/40 bg-primary/10"
+                {/* PG Booking Status */}
+                {!isOwner && isPgPost && myBooking && (
+                  <div className="rounded-2xl bg-base-100 shadow-sm border border-base-300 overflow-hidden">
+                    {/* Status header bar */}
+                    <div className={`px-4 py-3 ${
+                      myBooking.status === "pending" ? "bg-warning/10" :
+                      myBooking.status === "active" ? "bg-success/10" :
+                      myBooking.status === "rejected" ? "bg-error/10" :
+                      "bg-primary/10"
                     }`}>
-                      {/* Status timeline dots */}
-                      <div className="flex items-center gap-1 mb-2">
-                        {["pending", "approved", "active"].map((s, i) => {
+                      <div className="flex items-center gap-2.5">
+                        <div className={`grid size-9 shrink-0 place-items-center rounded-xl ${
+                          myBooking.status === "pending" ? "bg-warning/20" :
+                          myBooking.status === "active" ? "bg-success/20" :
+                          myBooking.status === "rejected" ? "bg-error/20" :
+                          "bg-primary/20"
+                        }`}>
+                          <Home className={`size-4.5 ${
+                            myBooking.status === "pending" ? "text-warning" :
+                            myBooking.status === "active" ? "text-success" :
+                            myBooking.status === "rejected" ? "text-error" : "text-primary"
+                          }`} />
+                        </div>
+                        <div className="flex-1">
+                          <p className={`text-sm font-bold ${
+                            myBooking.status === "pending" ? "text-warning" :
+                            myBooking.status === "active" ? "text-success" :
+                            myBooking.status === "rejected" ? "text-error" : "text-primary"
+                          }`}>
+                            {myBooking.status === "pending" && "Booking Pending"}
+                            {myBooking.status === "approved" && "Approved — Move In!"}
+                            {myBooking.status === "active" && "You're a Resident"}
+                            {myBooking.status === "rejected" && "Request Declined"}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="px-4 py-3 space-y-2.5">
+                      {/* Progress steps */}
+                      <div className="flex items-center gap-1">
+                        {["Applied", "Approved", "Resident"].map((label, i) => {
                           const steps = ["pending", "approved", "active"];
                           const currentIdx = steps.indexOf(myBooking.status);
                           const isReject = myBooking.status === "rejected";
                           const done = !isReject && currentIdx >= i;
                           return (
-                            <div key={s} className="flex items-center gap-1">
-                              <div className={`w-2.5 h-2.5 rounded-full ${
-                                isReject && i === 0 ? "bg-error" :
-                                done ? "bg-success" : "bg-base-300"
-                              }`} />
-                              <span className="text-[10px] text-base-content/40 capitalize">{s === "active" ? "resident" : s}</span>
-                              {i < 2 && <div className={`w-4 h-0.5 ${done && currentIdx > i ? "bg-success" : "bg-base-300"}`} />}
+                            <div key={label} className="flex flex-1 items-center gap-1">
+                              <div className="flex flex-col items-center gap-0.5 flex-1">
+                                <div className={`h-1.5 w-full rounded-full ${
+                                  isReject && i === 0 ? "bg-error" : done ? "bg-success" : "bg-base-300"
+                                }`} />
+                                <span className={`text-[9px] font-semibold uppercase tracking-wide ${
+                                  done ? "text-success" : isReject && i === 0 ? "text-error" : "text-base-content/30"
+                                }`}>{label}</span>
+                              </div>
                             </div>
                           );
                         })}
                       </div>
 
-                      <p className={`text-sm font-semibold ${
-                        myBooking.status === "pending" ? "text-warning" :
-                        myBooking.status === "active" ? "text-success" :
-                        myBooking.status === "rejected" ? "text-error" :
-                        "text-primary"
-                      }`}>
-                        {myBooking.status === "pending" && "Booking Request Pending"}
-                        {myBooking.status === "approved" && "Booking Approved — Move In!"}
-                        {myBooking.status === "active" && "You are a resident here"}
-                        {myBooking.status === "rejected" && "Booking Request Declined"}
-                      </p>
-                      <p className="text-xs text-base-content/60">
-                        {myBooking.roomType} · ₹{myBooking.monthlyRent?.toLocaleString("en-IN")}/mo
-                      </p>
-                      {myBooking.assignedRoom && (
-                        <p className="text-xs text-base-content/60">Room {myBooking.assignedRoom}{myBooking.assignedBed ? ` · Bed ${myBooking.assignedBed}` : ""}</p>
-                      )}
+                      {/* Room details */}
+                      <div className="flex items-center gap-2 rounded-lg bg-base-200/50 px-3 py-2">
+                        <span className="text-xs text-base-content/70">{myBooking.roomType}</span>
+                        <span className="text-base-content/20">·</span>
+                        <span className="text-xs font-semibold text-base-content">₹{myBooking.monthlyRent?.toLocaleString("en-IN")}/mo</span>
+                        {myBooking.assignedRoom && (
+                          <>
+                            <span className="text-base-content/20">·</span>
+                            <span className="text-xs text-base-content/70">Room {myBooking.assignedRoom}{myBooking.assignedBed ? `, Bed ${myBooking.assignedBed}` : ""}</span>
+                          </>
+                        )}
+                      </div>
+
                       {myBooking.ownerNote && myBooking.status !== "pending" && (
-                        <div className="rounded-lg bg-base-200/50 p-2">
-                          <p className="text-xs text-base-content/70 italic">&ldquo;{myBooking.ownerNote}&rdquo;</p>
+                        <div className="rounded-lg border border-base-300/50 bg-base-200/30 px-3 py-2">
+                          <p className="text-[11px] text-base-content/60 italic">&ldquo;{myBooking.ownerNote}&rdquo;</p>
                         </div>
                       )}
+
                       {myBooking.status === "pending" && (
-                        <div className="space-y-1">
-                          <p className="text-xs text-base-content/40">
-                            Waiting for the PG owner to review your request
+                        <div className="flex items-center justify-between pt-1">
+                          <p className="text-[11px] text-base-content/40 flex items-center gap-1">
+                            <Clock className="size-3" />
+                            Waiting for owner review
                           </p>
                           <button
                             onClick={() => cancelBooking(myBooking._id, {
@@ -2358,28 +2375,25 @@ export default function PropertyDetailPage() {
                               onError: (err) => toast.error(err.response?.data?.message || "Failed to cancel"),
                             })}
                             disabled={isCancelling}
-                            className="btn btn-xs btn-ghost text-error gap-1"
+                            className="text-[11px] font-medium text-error/60 hover:text-error transition-colors flex items-center gap-0.5"
                           >
                             {isCancelling ? <span className="loading loading-spinner loading-xs" /> : <X className="size-3" />}
-                            Cancel Request
+                            Cancel
                           </button>
                         </div>
                       )}
                       {myBooking.status === "active" && (
                         <button
-                          className="btn btn-sm btn-ghost gap-1 text-primary"
+                          className="w-full rounded-xl bg-success/10 py-2 text-xs font-semibold text-success hover:bg-success/20 transition-colors"
                           onClick={() => navigate("/my-pg")}
                         >
                           Go to My PG →
                         </button>
                       )}
                       {myBooking.status === "rejected" && (
-                        <div className="space-y-1.5">
-                          {myBooking.ownerNote && (
-                            <p className="text-xs text-base-content/50">Reason: {myBooking.ownerNote}</p>
-                          )}
+                        <div className="flex items-center gap-2 pt-1">
                           <button
-                            className="btn btn-xs btn-primary gap-1"
+                            className="flex-1 rounded-xl bg-primary py-2 text-xs font-semibold text-white hover:bg-primary/90 transition-colors"
                             onClick={() => setShowPgBookingModal(true)}
                           >
                             Re-apply
@@ -2389,7 +2403,7 @@ export default function PropertyDetailPage() {
                               href={`https://wa.me/${postData.author.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent("Hi, I'd like to discuss my PG booking request.")}`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="btn btn-xs btn-ghost text-green-600 gap-1"
+                              className="flex-1 rounded-xl border border-success/30 py-2 text-center text-xs font-semibold text-success hover:bg-success/5 transition-colors"
                             >
                               Contact Owner
                             </a>
@@ -2397,41 +2411,53 @@ export default function PropertyDetailPage() {
                         </div>
                       )}
                     </div>
+                  </div>
+                )}
+
+                {/* CTA Buttons */}
+                <div className="space-y-2">
+                  {!isOwner && isPgPost && (!myBooking || myBooking.status === "rejected") && (
+                    <button
+                      className="w-full py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary/90 transition-colors flex items-center justify-center gap-2 text-sm"
+                      onClick={() => setShowPgBookingModal(true)}
+                    >
+                      <Home className="size-4" />
+                      {myBooking?.status === "rejected" ? "Re-apply to This PG" : "Book This PG"}
+                    </button>
                   )}
                   {!isOwner && !isPgPost && !myOffer && (
                     <button
-                      className="w-full py-3 px-4 bg-primary text-white font-semibold rounded-xl hover:bg-primary transition-colors flex items-center justify-center gap-2"
+                      className="w-full py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary/90 transition-colors flex items-center justify-center gap-2 text-sm"
                       onClick={() => setOfferModal({ mode: "offer" })}
                     >
-                      <TrendingUp className="size-5" />
+                      <TrendingUp className="size-4" />
                       Make an Offer
                     </button>
                   )}
 
                   <VisitScheduler post={postData} authUser={authUser} isOwner={isOwner} />
 
-
                   {!isOwner && myOffer && ["pending", "countered"].includes(myOffer.status) && (
-                    <div className="rounded-xl border border-primary/30 bg-primary/10 p-4">
-                      <p className="text-sm font-semibold text-primary">
-                        Your offer: {formatMoney(myOffer.currentPrice)}
-                      </p>
-                      <p className="mt-0.5 text-xs text-primary">
+                    <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-bold text-primary">Your offer: {formatMoney(myOffer.currentPrice)}</p>
+                      </div>
+                      <p className="mt-1 text-xs text-base-content/50">
                         {String(myOffer.lastActionBy) === String(authUser?._id)
                           ? "Waiting for the owner to respond"
                           : "The owner sent you a counter — respond below"}
                       </p>
                       {String(myOffer.lastActionBy) !== String(authUser?._id) && (
-                        <div className="mt-3 flex gap-2">
+                        <div className="mt-3 grid grid-cols-2 gap-2">
                           <button
-                            className="flex-1 rounded-lg bg-success px-3 py-2 text-xs font-semibold text-white hover:bg-success"
+                            className="rounded-lg bg-success py-2 text-xs font-semibold text-white hover:bg-success/90"
                             onClick={() => respondToOffer({ offerId: myOffer._id, action: "accept" })}
                             disabled={isRespondPending}
                           >
-                            Accept {formatMoney(myOffer.currentPrice)}
+                            Accept
                           </button>
                           <button
-                            className="flex-1 rounded-lg border border-primary/30 bg-base-100 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/10"
+                            className="rounded-lg border border-primary/30 bg-base-100 py-2 text-xs font-semibold text-primary hover:bg-primary/5"
                             onClick={() => setOfferModal({ mode: "counter", offerId: myOffer._id })}
                           >
                             Counter
@@ -2439,7 +2465,7 @@ export default function PropertyDetailPage() {
                         </div>
                       )}
                       <button
-                        className="mt-2 w-full text-center text-xs font-medium text-error hover:text-error"
+                        className="mt-2 w-full text-center text-[11px] font-medium text-error/70 hover:text-error"
                         onClick={() => respondToOffer({ offerId: myOffer._id, action: "decline" })}
                         disabled={isRespondPending}
                       >
@@ -2449,19 +2475,19 @@ export default function PropertyDetailPage() {
                   )}
 
                   {!isOwner && myOffer?.status === "accepted" && (
-                    <div className="rounded-xl border border-success/30 bg-success/10 p-4">
-                      <p className="text-sm font-semibold text-success">
+                    <div className="rounded-2xl border border-success/20 bg-success/5 p-4">
+                      <p className="text-sm font-bold text-success">
                         Offer accepted at {formatMoney(myOffer.currentPrice)}!
                       </p>
                       <Link
                         to={`/marketplace?section=chat&userId=${postData.author?._id}`}
-                        className="mt-0.5 block text-xs font-medium text-success underline hover:text-success"
+                        className="mt-1 block text-xs font-medium text-success hover:underline"
                       >
-                        Check your Messages to connect and continue.
+                        Check your Messages to continue →
                       </Link>
                       {!myOffer.reviewedByMe && !reviewedOfferIds.includes(myOffer._id) && (
                         <button
-                          className="mt-3 w-full rounded-lg bg-success px-3 py-2 text-xs font-semibold text-white hover:bg-success"
+                          className="mt-3 w-full rounded-lg bg-success py-2 text-xs font-semibold text-white hover:bg-success/90"
                           onClick={() => setReviewModal({ offerId: myOffer._id, revieweeName: postData.author?.fullName })}
                         >
                           Leave a review
@@ -2472,21 +2498,11 @@ export default function PropertyDetailPage() {
 
                   {!isOwner && myOffer && ["declined", "withdrawn"].includes(myOffer.status) && (
                     <button
-                      className="w-full py-3 px-4 bg-primary text-white font-semibold rounded-xl hover:bg-primary transition-colors flex items-center justify-center gap-2"
+                      className="w-full py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary/90 transition-colors flex items-center justify-center gap-2 text-sm"
                       onClick={() => setOfferModal({ mode: "offer" })}
                     >
-                      <TrendingUp className="size-5" />
+                      <TrendingUp className="size-4" />
                       Make a New Offer
-                    </button>
-                  )}
-
-                  {!isOwner && (
-                    <button
-                      className="w-full py-3 px-4 bg-base-100 text-error border border-base-300 font-semibold rounded-xl hover:bg-error/10 transition-colors flex items-center justify-center gap-2"
-                      onClick={() => setShowReportModal(true)}
-                    >
-                      <Flag className="size-5" />
-                      Report
                     </button>
                   )}
                 </div>

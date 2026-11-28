@@ -12,6 +12,7 @@ import {
   LIVE_USERS_WINDOW_MINUTES,
   ANNOUNCEMENT_MAX_LENGTH,
   COIN_AMOUNT_MAX,
+  COIN_GRANT_REASONS,
 } from "./admin.constants.js";
 import {
   toGroupedReportDTO,
@@ -394,34 +395,34 @@ export async function getLiveUsersCount() {
 
 // ── Coins / Wallet ─────────────────────────────────────────────────────
 
-export async function adminCreditCoins({ userId, amount, reason, adminId, adminEmail }) {
+export async function adminCreditCoins({ userId, amount, reasonType, note, adminId, adminEmail }) {
   const coinAmount = Math.floor(Number(amount) || 0);
   if (coinAmount <= 0 || coinAmount > COIN_AMOUNT_MAX) {
     return { error: { status: 400, message: "Amount must be between 1 and 10,000 coins" } };
   }
+
+  const reasonLabel = COIN_GRANT_REASONS[reasonType];
+  if (!reasonLabel) {
+    return { error: { status: 400, message: "Select a valid reason" } };
+  }
+  const cleanNote = String(note || "").trim().slice(0, 200);
 
   const targetUser = await repo.findUserById(userId, "fullName email");
   if (!targetUser) {
     return { error: { status: 404, message: "User not found" } };
   }
 
-  const description = reason
-    ? `Admin bonus: ${reason}`
-    : `Bonus coins from admin`;
-
   const result = await creditCoins({
     userId,
     amount: coinAmount,
     category: "ADMIN_ADJUSTMENT",
-    description,
-    metadata: { grantedBy: adminId, reason: reason || "" },
+    description: cleanNote ? `${reasonLabel}: ${cleanNote}` : reasonLabel,
+    metadata: { grantedBy: adminId, reasonType, reason: reasonLabel, note: cleanNote },
   });
 
-  logger.info(`Admin ${adminEmail} credited ${coinAmount} coins to ${targetUser.email} (${userId})`);
+  logger.info(`Admin ${adminEmail} credited ${coinAmount} coins (${reasonType}) to ${targetUser.email} (${userId})`);
 
-  const notifMessage = reason
-    ? `🎉 You received ${coinAmount} bonus coins — ${reason}`
-    : `🎉 ${coinAmount} bonus coins have been credited to your wallet!`;
+  const notifMessage = `🎉 You received ${coinAmount} coins — ${reasonLabel}${cleanNote ? `: ${cleanNote}` : ""}`;
 
   await repo.createNotification({
     recipient: userId,
@@ -447,17 +448,52 @@ export async function getAdminUserWallet(userId) {
 
 export async function getCoinHistory(query) {
   const { page, limit, skip } = parsePagination(query);
-  const filter = { category: "ADMIN_ADJUSTMENT" };
+  const baseFilter = { category: "ADMIN_ADJUSTMENT" };
+  const adminFilter = { ...baseFilter, "metadata.grantedBy": { $exists: true, $ne: null } };
+  const systemFilter = { ...baseFilter, "metadata.grantedBy": { $in: [null] } };
+  const filter = { ...(query.source === "admin" ? adminFilter : query.source === "system" ? systemFilter : baseFilter) };
 
-  const [transactions, total, totalCoinsGranted] = await Promise.all([
+  if (COIN_GRANT_REASONS[query.reasonType]) {
+    filter["metadata.reasonType"] = query.reasonType;
+  }
+
+  const search = String(query.search || "").trim().slice(0, 100);
+  if (search) {
+    const regex = new RegExp(escapeRegex(search), "i");
+    const userIds = await repo.findUserIdsMatching(regex);
+    filter.$or = [
+      { user: { $in: userIds } },
+      // grantedBy lives in a Mixed field and has been stored as a string
+      { "metadata.grantedBy": { $in: [...userIds, ...userIds.map(String)] } },
+      { description: regex },
+    ];
+  }
+
+  const [transactions, total, totals, adminCount, systemCount] = await Promise.all([
     repo.findCoinTransactions(filter, { skip, limit }),
     repo.countCoinTransactions(filter),
     repo.aggregateTotalCoinsGranted(filter),
+    repo.countCoinTransactions(adminFilter),
+    repo.countCoinTransactions(systemFilter),
   ]);
 
+  const adminIds = [...new Set(transactions.map((tx) => tx.metadata?.grantedBy).filter(Boolean).map(String))];
+  const admins = adminIds.length ? await repo.findUsersByIds(adminIds, "fullName email profilePic") : [];
+  const adminsById = new Map(admins.map((a) => [String(a._id), a]));
+
   return {
-    transactions,
-    totalCoinsGranted: totalCoinsGranted[0]?.total || 0,
+    transactions: transactions.map((tx) => {
+      const grantedBy = tx.metadata?.grantedBy ? String(tx.metadata.grantedBy) : null;
+      const admin = grantedBy ? adminsById.get(grantedBy) : null;
+      return {
+        ...tx,
+        source: grantedBy ? "admin" : "system",
+        grantedByName: grantedBy ? admin?.fullName || "Admin" : null,
+        grantedByUser: admin ? { _id: admin._id, fullName: admin.fullName, email: admin.email, profilePic: admin.profilePic } : null,
+      };
+    }),
+    totalCoinsGranted: totals[0]?.total || 0,
+    counts: { admin: adminCount, system: systemCount },
     pagination: { page, limit, total },
   };
 }
@@ -602,4 +638,25 @@ export async function getPropertyBillDownloadUrl(postId) {
   }
 
   return { redirectUrl: billUrl };
+}
+
+export async function getPgOwnerProofDownloadUrl(userId) {
+  const user = await repo.findUserById(userId, "pgOwnerProfile.ownershipProofUrl");
+  const proofUrl = user?.pgOwnerProfile?.ownershipProofUrl;
+  if (!proofUrl) {
+    return { error: { status: 404, message: "No property proof found for this user" } };
+  }
+
+  if (proofUrl.includes("res.cloudinary.com")) {
+    const publicId = extractPublicIdFromUrl(proofUrl);
+    const format = proofUrl.split(".").pop() || "jpg";
+    return {
+      redirectUrl: cloudinaryInstance.utils.private_download_url(publicId, format, {
+        resource_type: "image",
+        type: "upload",
+      }),
+    };
+  }
+
+  return { redirectUrl: proofUrl };
 }

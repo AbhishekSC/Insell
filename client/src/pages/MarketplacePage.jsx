@@ -12,6 +12,7 @@ import {
   Building2,
   CalendarDays,
   Check,
+  ChevronRight,
   ClipboardList,
   Compass,
   Edit3,
@@ -73,6 +74,7 @@ import { getPriceContextBadges } from "../lib/priceContextBadges";
 import PreferencePrompt from "../components/PreferencePrompt";
 import LocationPrompt from "../components/LocationPrompt";
 import FlatmateOnboardingPrompt, { WorkLocationNudge } from "../components/FlatmateOnboardingPrompt";
+import { formatCompactPrice } from "../lib/listingFormat";
 import { trackRecoEvent } from "../lib/recoEvents";
 import FeedSuggestionCard from "../components/FeedSuggestionCard";
 import AdCard from "../components/AdCard";
@@ -329,6 +331,55 @@ function normalizeMedia(post) {
 function isVideoUrl(url) {
   const videoExtensions = [".mp4", ".webm", ".mov", ".avi", ".mkv"];
   return videoExtensions.some((ext) => String(url).toLowerCase().endsWith(ext));
+}
+
+const SIDEBAR_CARD = "rounded-2xl border border-base-200 bg-base-100 p-4 shadow-sm";
+
+function SidebarHeader({ icon, iconTone, title, subtitle, onSeeAll, action }) {
+  const Icon = icon;
+  return (
+    <div className="mb-3 flex items-start justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className={`grid size-8 shrink-0 place-items-center rounded-xl ${iconTone}`}>
+          <Icon className="size-4" />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold text-base-content">{title}</p>
+          {subtitle && <p className="truncate text-[11px] text-base-content/45">{subtitle}</p>}
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {action}
+        {onSeeAll && (
+          <button
+            type="button"
+            onClick={onSeeAll}
+            className="inline-flex items-center gap-0.5 rounded-lg px-1.5 py-1 text-[11px] font-semibold text-primary transition hover:bg-primary/10"
+          >
+            See all <ChevronRight className="size-3" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SidebarThumb({ src, alt, className = "size-12" }) {
+  if (src && isVideoUrl(src)) {
+    return <video src={src} className={`${className} shrink-0 rounded-xl object-cover`} muted preload="metadata" />;
+  }
+  if (src) {
+    return <img src={src} alt={alt} loading="lazy" className={`${className} shrink-0 rounded-xl bg-base-200 object-cover`} />;
+  }
+  return (
+    <span className={`${className} grid shrink-0 place-items-center rounded-xl bg-base-200 text-base-content/25`}>
+      <MapPin className="size-4" />
+    </span>
+  );
+}
+
+function SidebarEmpty({ children }) {
+  return <p className="rounded-xl bg-base-200/50 px-3 py-4 text-center text-xs text-base-content/45">{children}</p>;
 }
 
 function getListingBadge(post) {
@@ -1852,7 +1903,7 @@ export default function MarketplacePage() {
     },
   });
 
-  const handleNotInterested = useCallback((post) => {
+  const handleNotInterested = useCallback((post, reason = "not_interested") => {
     patchPostInFeeds(post._id, () => ({ __hidden: true }));
     axiosInstance
       .post("/posts/micro-engagement", {
@@ -1860,15 +1911,25 @@ export default function MarketplacePage() {
         dwellTimeMs: 0,
         swipedPhotosCount: 0,
         engagementType: "not_interested",
+        reason,
         locality: post.locality || "",
         postType: post.postType || "",
         bhk: post.bedrooms || 0,
         price: post.price || 0,
         listingType: post.listingType || "",
       })
+      .then(() => {
+        queryClient.invalidateQueries({ queryKey: ["personalizedRecommendations"] });
+        queryClient.invalidateQueries({ queryKey: ["trendingNearYou"] });
+      })
       .catch(() => {});
-    toast("Got it — we'll show fewer like this", { icon: "✓", duration: 2000, style: { fontSize: "13px" } });
-  }, [patchPostInFeeds]);
+    const message = {
+      wrong_area: "Hidden — we'll show fewer listings in that area",
+      too_expensive: "Hidden — we'll keep prices closer to your range",
+      wrong_type: "Hidden — we'll show fewer of this property type",
+    }[reason] || "Hidden — we'll show fewer like this";
+    toast(message, { icon: "✓", duration: 2500, style: { fontSize: "13px" } });
+  }, [patchPostInFeeds, queryClient]);
 
   const { mutate: submitPostReport, isPending: isReportPending } = useMutation({
     mutationFn: async ({ postId, reasonCode, description }) => {
@@ -1912,28 +1973,9 @@ export default function MarketplacePage() {
       return roleStatsData.widgets;
     }
     
-    // Fallback to static data if API fails
-    const role = String(authUser?.activeRole || authUser?.primaryRole || "Buyer");
-    if (role === "Seller" || role === "Landlord") {
-      return [
-        { title: "Listing Views", value: "8.2k", hint: "+14% this week" },
-        { title: "Inquiries", value: "126", hint: "22 new today" },
-        { title: "Scheduled Visits", value: "18", hint: "6 upcoming" },
-      ];
-    }
-    if (role === "Broker") {
-      return [
-        { title: "Active Leads", value: "94", hint: "12 high intent" },
-        { title: "Inventory", value: "57", hint: "8 added this week" },
-        { title: "Conversion Rate", value: "21%", hint: "+2.3% MoM" },
-      ];
-    }
-    return [
-      { title: "Saved Homes", value: "32", hint: "7 new matches" },
-      { title: "Recently Viewed", value: "18", hint: "Across 4 cities" },
-      { title: "Price Drops", value: "9", hint: "Updated today" },
-    ];
-  }, [roleStatsData, authUser?.activeRole, authUser?.primaryRole]);
+    // No real stats → hide the section rather than show made-up numbers.
+    return [];
+  }, [roleStatsData]);
 
   const profileCity = authUser?.city || authUser?.locationDetails?.city || "";
   const [detectedCity, setDetectedCity] = useState(profileCity);
@@ -2114,6 +2156,8 @@ export default function MarketplacePage() {
     }));
   };
 
+  const sidebarRecs = personalizedRecommendations.filter((p) => !dismissedRecs.has(String(p._id)));
+
   return (
     <>
     <SEO title="Marketplace" description="Browse and discover properties near you" path="/marketplace" />
@@ -2148,7 +2192,6 @@ export default function MarketplacePage() {
                   items.push(item);
                   if (item.section === "chat") {
                     items.push({ label: "My Deals", icon: Handshake, to: "/deals" });
-                    items.push({ label: "Saved Searches", icon: Bell, to: "/saved-searches" });
                     items.push({ label: "My PG", icon: Building2, to: "/my-pg" });
                     if (authUser?.pgOwnerProfile?.approvalStatus === "approved") {
                       items.push({ label: "PG Dashboard", icon: LayoutDashboard, to: "/pg-dashboard" });
@@ -2993,7 +3036,7 @@ export default function MarketplacePage() {
                       feedReasons={post.feedReasons}
                       matchScore={post.matchScore}
                       isNewForYou={activeCategory === "For You" && post.matchScore >= 70 && !post.isLikedByMe && !post.isSavedByMe}
-                      onNotInterested={activeCategory === "For You" && !(authUser?._id && post.author?._id && String(authUser._id) === String(post.author._id)) ? () => handleNotInterested(post) : undefined}
+                      onNotInterested={!(authUser?._id && post.author?._id && String(authUser._id) === String(post.author._id)) ? (reason) => handleNotInterested(post, reason) : undefined}
                       priority={feedIndex < 4}
                     />
                   );
@@ -3076,250 +3119,229 @@ export default function MarketplacePage() {
           </main>
 
           {activeSection === "marketplace" ? (
-            <aside className="hidden w-[320px] rounded-2xl border border-base-200 bg-base-200/90 p-4 pb-6 shadow-sm xl:sticky xl:top-1 xl:flex xl:h-[calc(100dvh-7.1rem)] xl:flex-col xl:overflow-y-auto">
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <div>
-                  <p className="flex items-center gap-1 text-sm font-bold text-base-content">
-                    <Flame className="size-3.5 text-primary" /> Trending Near You
-                  </p>
-                  <p className="text-[10px] text-base-content/50">
-                    {liveLocation?.lat ? "Ranked from your live location" : "Gaining interest close to you"}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-xs border border-base-300 bg-base-100 text-primary hover:bg-primary/10"
-                  onClick={() => navigate("/trending-near-you")}
-                >
-                  View all
-                </button>
-              </div>
-              <div className="space-y-2">
-                {trendingNearYou.length > 0 ? (
-                  trendingNearYou.slice(0, 4).map((post) => (
-                    <button
-                      key={post.id}
-                      type="button"
-                      onClick={() => navigate(`/property/${post.id}`)}
-                      className="flex w-full items-center gap-2 rounded-xl border border-base-300 bg-base-100 p-2 text-left hover:bg-base-200"
-                    >
-                      {isVideoUrl(post.coverImage) ? (
-                        <video src={post.coverImage} className="size-11 shrink-0 rounded-lg object-cover" muted preload="metadata" />
-                      ) : (
-                        <img
-                          src={post.coverImage || "https://placehold.co/64x64?text=NMS"}
-                          alt={post.title}
-                          className="size-11 shrink-0 rounded-lg object-cover"
-                        />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <p className="truncate text-xs font-semibold text-base-content">{post.title}</p>
-                          <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary">
-                            {post.trendingScore}%
-                          </span>
-                        </div>
-                        <p className="truncate text-[11px] text-base-content/60">
-                          {formatMoney(post.price)}
-                          {post.distanceKm != null ? ` · ${post.distanceKm} km away` : post.city ? ` · ${post.city}` : ""}
-                        </p>
-                      </div>
-                    </button>
-                  ))
-                ) : (
-                  <p className="text-xs text-base-content/60 text-center py-2">No trending properties near you yet</p>
-                )}
-              </div>
-            </div>
-
-            <div className="mt-4 rounded-xl border border-base-300 bg-base-100 p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-bold text-base-content">
-                    {userCity ? `Trending in ${userCity}` : "Trending News"}
-                  </p>
-                  <p className="text-[10px] text-base-content/50">Local property & infra updates</p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-circle btn-xs text-base-content/60 hover:text-primary hover:bg-primary/10"
-                    onClick={() => refetchNews()}
-                    disabled={newsLoading}
-                    title="Refresh news"
-                  >
-                    <RefreshCw className={`size-3.5 ${newsLoading ? "animate-spin" : ""}`} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-xs border border-base-300 bg-base-100 text-primary hover:bg-primary/10"
-                    onClick={() => navigate(`/news${userCity ? `?city=${encodeURIComponent(userCity)}` : ""}`)}
-                  >
-                    View all
-                  </button>
-                </div>
-              </div>
-              {newsLoading ? (
-                <div className="space-y-3">
-                  {[1, 2, 3].map((i) => (
-                    <div key={i} className="rounded-lg border border-base-300 overflow-hidden">
-                      <div className="w-full h-24 bg-base-300 animate-pulse" />
-                      <div className="p-2 space-y-2">
-                        <div className="h-3 bg-base-300 rounded animate-pulse" />
-                        <div className="h-2 w-20 bg-base-300 rounded animate-pulse" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {newsData?.slice(0, 3).map((news) => (
-                    <a
-                      key={news.id}
-                      href={news.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block rounded-lg border border-base-300 overflow-hidden hover:border-primary/30 hover:shadow-sm transition"
-                    >
-                      <img
-                        src={news.image}
-                        alt={news.title}
-                        className="w-full h-24 object-cover"
+            <aside className="hidden w-[320px] xl:sticky xl:top-1 xl:flex xl:h-[calc(100dvh-7.1rem)] xl:flex-col xl:gap-3 xl:overflow-y-auto xl:pb-6 [scrollbar-width:thin]">
+              {/* sidebar sections */}
+              <>
+                    {/* Trending near you */}
+                    <section className={SIDEBAR_CARD}>
+                      <SidebarHeader
+                        icon={Flame}
+                        iconTone="bg-orange-500/10 text-orange-500"
+                        title="Trending near you"
+                        subtitle={liveLocation?.lat ? "From your live location" : "Gaining interest this week"}
+                        onSeeAll={() => navigate("/trending-near-you")}
                       />
-                      <div className="p-2">
-                        <p className="text-xs font-semibold text-base-content line-clamp-2">{news.title}</p>
-                        <p className="mt-1 text-[10px] text-base-content/60">{news.source?.name || news.source || "Unknown"}</p>
-                      </div>
-                    </a>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="mt-4 rounded-xl border border-base-300 bg-base-100 p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <p className="text-sm font-bold text-base-content">Recommended for You</p>
-                <button
-                  type="button"
-                  className="btn btn-xs border border-base-300 bg-base-100 text-primary hover:bg-primary/10"
-                  onClick={() => navigate("/recommended")}
-                >
-                  View all
-                </button>
-              </div>
-              <div className="space-y-2">
-                {personalizedRecommendations.filter((p) => !dismissedRecs.has(String(p._id))).length > 0 ? (
-                  personalizedRecommendations
-                    .filter((p) => !dismissedRecs.has(String(p._id)))
-                    .slice(0, 3)
-                    .map((post, i) => (
-                    <div key={`rec-${post._id}`} className="group flex items-center gap-1 rounded-lg border border-base-300 p-2 hover:bg-base-200">
-                      <button
-                        type="button"
-                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                        onClick={() => {
-                          trackRecoEvent({ post: String(post._id), event: "click", position: i, context: "sidebar", scores: { personalization: post.personalizationScore, final: post.finalScore } });
-                          navigate(`/property/${post._id}`);
-                        }}
-                      >
-                        {isVideoUrl(post.mediaUrls?.[0] || post.media?.[0]) ? (
-                          <video src={post.mediaUrls?.[0] || post.media?.[0]} className="h-12 w-16 rounded-md object-cover" muted preload="metadata" />
-                        ) : (
-                          <img src={post.mediaUrls?.[0] || post.media?.[0]} alt={post.title || "Recommendation"} className="h-12 w-16 rounded-md object-cover" />
-                        )}
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <p className="truncate text-xs font-semibold text-base-content">{post.title || "Property"}</p>
-                            {Math.round(post.personalizationScore) >= 55 && (
-                              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary">
-                                {Math.round(post.personalizationScore)}%
-                              </span>
-                            )}
-                          </div>
-                          <p className="truncate text-[11px] text-base-content/60">{formatMoney(post.price)} · {post.city || "India"}</p>
+                      {trendingNearYou.length > 0 ? (
+                        <div className="-mx-1.5 space-y-0.5">
+                          {trendingNearYou.slice(0, 4).map((post, i) => (
+                            <button
+                              key={post.id}
+                              type="button"
+                              onClick={() => navigate(`/property/${post.id}`)}
+                              className="flex w-full items-center gap-3 rounded-xl px-1.5 py-1.5 text-left transition hover:bg-base-200/60"
+                            >
+                              <div className="relative">
+                                <SidebarThumb src={post.coverImage} alt={post.title} />
+                                <span className="absolute -left-1 -top-1 grid size-5 place-items-center rounded-full bg-base-100 text-[10px] font-bold tabular-nums text-base-content shadow ring-1 ring-base-200">
+                                  {i + 1}
+                                </span>
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[13px] font-semibold text-base-content">{post.title}</p>
+                                <p className="truncate text-xs font-bold text-base-content/80">{formatCompactPrice(post.price)}</p>
+                                <p className="truncate text-[11px] text-base-content/45">
+                                  {post.distanceKm != null ? `${post.distanceKm} km away` : post.city || ""}
+                                </p>
+                              </div>
+                              {post.heatLevel >= 2 && <Flame className="size-3.5 shrink-0 fill-orange-500/80 text-orange-500" />}
+                            </button>
+                          ))}
                         </div>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs btn-circle text-base-content/30 opacity-0 transition group-hover:opacity-100 hover:text-error"
-                        aria-label="Not interested"
-                        onClick={() => {
-                          trackRecoEvent({ post: String(post._id), event: "dismiss", reason: "not_interested", context: "sidebar" });
-                          setDismissedRecs((prev) => new Set(prev).add(String(post._id)));
-                          setTimeout(() => queryClient.invalidateQueries({ queryKey: ["personalizedRecommendations"] }), 400);
-                        }}
-                      >
-                        <ThumbsDown className="size-3.5" />
-                      </button>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-xs text-base-content/60 text-center py-2">No recommendations yet</p>
-                )}
-              </div>
-            </div>
+                      ) : (
+                        <SidebarEmpty>Nothing trending nearby yet</SidebarEmpty>
+                      )}
+                    </section>
 
-            <div className="mt-4 rounded-xl border border-base-300 bg-base-100 p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <p className="text-sm font-bold text-base-content">Trending Locations</p>
-                <TrendingUp className="size-4 text-base-content/50" />
-              </div>
-              <div className="space-y-2">
-                {trendingLocations.length > 0 ? (
-                  trendingLocations.map((location) => (
-                    <button
-                      key={location.name}
-                      type="button"
-                      className={`flex w-full items-center justify-between rounded-lg border p-2 text-left transition ${
-                        selectedTrendingLocation === location.name
-                          ? "border-primary bg-primary/10"
-                          : "border-base-300 hover:bg-base-200"
-                      }`}
-                      onClick={() => {
-                        if (selectedTrendingLocation === location.name) {
-                          setSelectedTrendingLocation(null);
-                          setSearch("");
-                        } else {
-                          setSelectedTrendingLocation(location.name);
-                          setSearch(location.name);
+                    {/* Recommended */}
+                    <section className={SIDEBAR_CARD}>
+                      <SidebarHeader
+                        icon={Sparkles}
+                        iconTone="bg-primary/10 text-primary"
+                        title="Picked for you"
+                        subtitle="Matched to your budget & areas"
+                        onSeeAll={() => navigate("/recommended")}
+                      />
+                      {sidebarRecs.length > 0 ? (
+                        <div className="-mx-1.5 space-y-0.5">
+                          {sidebarRecs.slice(0, 3).map((post, i) => {
+                            const cover = post.mediaUrls?.[0] || post.media?.[0];
+                            const pct = Math.round(post.personalizationScore || 0);
+                            return (
+                              <div key={`rec-${post._id}`} className="group flex items-center gap-1 rounded-xl px-1.5 py-1.5 transition hover:bg-base-200/60">
+                                <button
+                                  type="button"
+                                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                                  onClick={() => {
+                                    trackRecoEvent({ post: String(post._id), event: "click", position: i, context: "sidebar", scores: { personalization: post.personalizationScore, final: post.finalScore } });
+                                    navigate(`/property/${post._id}`);
+                                  }}
+                                >
+                                  <SidebarThumb src={cover} alt={post.title || "Recommendation"} />
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-[13px] font-semibold text-base-content">{post.title || "Property"}</p>
+                                    <p className="truncate text-xs font-bold text-base-content/80">{formatCompactPrice(post.price)}</p>
+                                    <p className="truncate text-[11px] text-base-content/45">
+                                      {pct >= 50 && <span className="font-semibold text-primary">{pct}% match · </span>}
+                                      {post.distanceKm != null ? `${post.distanceKm} km` : post.city || "India"}
+                                    </p>
+                                  </div>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="grid size-7 shrink-0 place-items-center rounded-lg text-base-content/30 opacity-0 transition group-hover:opacity-100 hover:bg-base-100 hover:text-error"
+                                  aria-label="Not interested"
+                                  title="Not interested"
+                                  onClick={() => {
+                                    trackRecoEvent({ post: String(post._id), event: "dismiss", reason: "not_interested", context: "sidebar" });
+                                    setDismissedRecs((prev) => new Set(prev).add(String(post._id)));
+                                    setTimeout(() => {
+                                      queryClient.invalidateQueries({ queryKey: ["personalizedRecommendations"] });
+                                      queryClient.invalidateQueries({ queryKey: ["trendingNearYou"] });
+                                    }, 400);
+                                  }}
+                                >
+                                  <ThumbsDown className="size-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <SidebarEmpty>Like or save a few listings to get picks</SidebarEmpty>
+                      )}
+                    </section>
+
+                    {/* Your activity — real stats only */}
+                    {roleWidgets.length > 0 && (
+                      <section className={SIDEBAR_CARD}>
+                        <SidebarHeader icon={Eye} iconTone="bg-emerald-500/10 text-emerald-600" title="Your activity" />
+                        <div className="grid grid-cols-3 gap-2">
+                          {roleWidgets.slice(0, 3).map((widget) => (
+                            <div key={widget.title} className="rounded-xl bg-base-200/50 px-2 py-2.5 text-center">
+                              <p className="text-lg font-bold leading-tight tabular-nums text-base-content">{widget.value}</p>
+                              <p className="mt-0.5 line-clamp-2 text-[10px] leading-tight text-base-content/50">{widget.title}</p>
+                              {widget.hint && <p className="mt-1 line-clamp-2 text-[10px] font-medium leading-tight text-emerald-600 dark:text-emerald-400">{widget.hint}</p>}
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Trending locations */}
+                    <section className={SIDEBAR_CARD}>
+                      <SidebarHeader icon={TrendingUp} iconTone="bg-sky-500/10 text-sky-600" title="Popular areas" subtitle="Tap to filter the feed" />
+                      {trendingLocations.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {[...trendingLocations].sort((a, b) => Number(Boolean(b.isNearUser)) - Number(Boolean(a.isNearUser))).map((location) => {
+                            const active = selectedTrendingLocation === location.name;
+                            return (
+                              <button
+                                key={location.name}
+                                type="button"
+                                onClick={() => {
+                                  if (active) {
+                                    setSelectedTrendingLocation(null);
+                                    setSearch("");
+                                  } else {
+                                    setSelectedTrendingLocation(location.name);
+                                    setSearch(location.name);
+                                  }
+                                }}
+                                className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                                  active
+                                    ? "bg-primary text-primary-content"
+                                    : "bg-base-200/60 text-base-content/70 hover:bg-base-200 hover:text-base-content"
+                                }`}
+                              >
+                                {location.isNearUser && <span className={`size-1.5 shrink-0 rounded-full ${active ? "bg-primary-content" : "bg-emerald-500"}`} title="Near you" />}
+                                <span className="truncate">{location.name}</span>
+                                <span className={`tabular-nums ${active ? "text-primary-content/70" : "text-base-content/35"}`}>{location.propertyCount}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <SidebarEmpty>No popular areas yet</SidebarEmpty>
+                      )}
+                    </section>
+
+                    {/* Local news */}
+                    <section className={SIDEBAR_CARD}>
+                      <SidebarHeader
+                        icon={Newspaper}
+                        iconTone="bg-violet-500/10 text-violet-600"
+                        title={userCity ? `News in ${userCity}` : "Property news"}
+                        subtitle="Local property & infra updates"
+                        onSeeAll={() => navigate(`/news${userCity ? `?city=${encodeURIComponent(userCity)}` : ""}`)}
+                        action={
+                          <button
+                            type="button"
+                            className="grid size-7 place-items-center rounded-lg text-base-content/40 transition hover:bg-base-200 hover:text-base-content disabled:opacity-50"
+                            onClick={() => refetchNews()}
+                            disabled={newsLoading}
+                            title="Refresh news"
+                          >
+                            <RefreshCw className={`size-3.5 ${newsLoading ? "animate-spin" : ""}`} />
+                          </button>
                         }
-                      }}
-                    >
-                      <div className="flex items-center gap-2">
-                        <MapPin className={`size-3 ${selectedTrendingLocation === location.name ? "text-primary" : "text-base-content/50"}`} />
-                        <p className={`text-xs font-semibold ${selectedTrendingLocation === location.name ? "text-primary" : "text-base-content"}`}>{location.name}</p>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {location.isNearUser && (
-                          <span className="rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-medium text-success">Near You</span>
-                        )}
-                        <span className="text-[11px] text-base-content/60">{location.propertyCount} properties</span>
-                      </div>
-                    </button>
-                  ))
-                ) : (
-                  <p className="text-xs text-base-content/60 text-center py-2">No trending locations yet</p>
-                )}
-              </div>
-            </div>
-
-            <div className="mt-4 rounded-xl border border-base-300 bg-base-100 p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <p className="text-sm font-bold text-base-content">Role Snapshot</p>
-                <Eye className="size-4 text-base-content/50" />
-              </div>
-              <div className="space-y-2">
-                {roleWidgets.map((widget) => (
-                  <div key={widget.title} className="rounded-lg border border-base-300 p-2">
-                    <p className="text-[11px] text-base-content/60">{widget.title}</p>
-                    <p className="text-lg font-black text-base-content">{widget.value}</p>
-                    <p className="text-[11px] text-success">{widget.hint}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </aside>
+                      />
+                      {newsLoading ? (
+                        <div className="space-y-3">
+                          <div className="h-32 animate-pulse rounded-xl bg-base-200" />
+                          {[1, 2].map((i) => (
+                            <div key={i} className="flex gap-3">
+                              <div className="size-12 animate-pulse rounded-xl bg-base-200" />
+                              <div className="flex-1 space-y-2 py-1">
+                                <div className="h-3 animate-pulse rounded bg-base-200" />
+                                <div className="h-2.5 w-1/2 animate-pulse rounded bg-base-200" />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : newsData?.length > 0 ? (
+                        <div className="space-y-2">
+                          {newsData.slice(0, 3).map((news, i) =>
+                            i === 0 ? (
+                              <a key={news.id} href={news.url} target="_blank" rel="noopener noreferrer" className="group block">
+                                <div className="overflow-hidden rounded-xl bg-base-200">
+                                  {news.image && <img src={news.image} alt={news.title} loading="lazy" className="h-32 w-full object-cover transition duration-500 group-hover:scale-[1.03]" />}
+                                </div>
+                                <p className="mt-2 line-clamp-2 text-[13px] font-semibold leading-snug text-base-content group-hover:text-primary">{news.title}</p>
+                                <p className="mt-0.5 text-[11px] text-base-content/45">{news.source?.name || news.source || "News"}</p>
+                              </a>
+                            ) : (
+                              <a
+                                key={news.id}
+                                href={news.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="group -mx-1.5 flex items-center gap-3 rounded-xl px-1.5 py-1.5 transition hover:bg-base-200/60"
+                              >
+                                <SidebarThumb src={news.image} alt={news.title} />
+                                <div className="min-w-0 flex-1">
+                                  <p className="line-clamp-2 text-xs font-semibold leading-snug text-base-content group-hover:text-primary">{news.title}</p>
+                                  <p className="mt-0.5 truncate text-[11px] text-base-content/45">{news.source?.name || news.source || "News"}</p>
+                                </div>
+                              </a>
+                            )
+                          )}
+                        </div>
+                      ) : (
+                        <SidebarEmpty>No local news right now</SidebarEmpty>
+                      )}
+                    </section>
+              </>
+            </aside>
           ) : null}
         </div>
       </div>
@@ -3523,8 +3545,21 @@ export default function MarketplacePage() {
                             type="button"
                             className={`w-full rounded-2xl border p-4 text-left transition ${isActive ? "border-indigo-500 bg-indigo-100 ring-2 ring-indigo-300" : "border-indigo-200 bg-white hover:border-indigo-400"}`}
                             onClick={() => {
+                              const pg = authUser?.pgOwnerProfile || {};
+                              const prefill = pg.isRegistered ? {
+                                title: pg.pgName || "",
+                                address: pg.pgAddress || "",
+                                city: pg.pgCity || "",
+                                locality: pg.pgLocality || "",
+                                pgGenderPreference: pg.genderPreference || "",
+                                pgFoodIncluded: Boolean(pg.foodIncluded),
+                                pgFoodType: pg.foodType || "",
+                                pgTotalBeds: pg.totalBeds ? String(pg.totalBeds) : "",
+                                pgAmenities: Array.isArray(pg.amenities) ? pg.amenities : [],
+                              } : {};
                               setDraft((prev) => ({
                                 ...prev,
+                                ...prefill,
                                 postType,
                                 listingType: definition.listingType,
                                 propertyType: definition.propertyType,

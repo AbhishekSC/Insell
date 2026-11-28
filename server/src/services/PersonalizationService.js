@@ -76,6 +76,10 @@ const SEEN_POSTS_TTL_SECONDS = 24 * 60 * 60; // rotate seen posts back into the 
 // wipes that, and a "not interested" must outlive a preference change.
 const SUPPRESS_KEY = (userId) => `reco:suppress:${userId}`;
 const SUPPRESS_TTL_SECONDS = 45 * 24 * 60 * 60; // a dismissed post stays hidden ~6 weeks
+const RENTAL_POST_TYPES = new Set(["PROPERTY_RENT", "PG_HOSTEL", "FLATMATE_OFFER", "REQUIREMENT_RENT"]);
+// Rent (monthly) and sale (one-off) prices live on different scales — learned
+// price ceilings must never cross between them.
+const priceSegment = (postType) => (RENTAL_POST_TYPES.has(postType) ? "rent" : "sale");
 
 // Weights for blending the final "For You" ranking score. Kept as named
 // constants (rather than scattered magic numbers) so they're easy to tune.
@@ -94,10 +98,31 @@ const RECENCY_HALF_LIFE_DAYS = 21; // recency contribution halves roughly every 
 // personalization and freshness as secondary tie-breakers — not the other
 // way around.
 const TRENDING_NEAR_WEIGHTS = {
-  proximity: 0.3,
-  velocity: 0.3,
-  personalization: 0.25,
+  proximity: 0.25,
+  velocity: 0.4,
+  personalization: 0.2,
   recency: 0.15,
+};
+// Per-action weight for recent activity — intent-heavy actions (visit
+// requests, offers) count far more than a passive view.
+const TRENDING_ACTIVITY_WEIGHTS = {
+  views: 1,
+  clicks: 1.5,
+  likes: 3,
+  comments: 4,
+  saves: 5,
+  shares: 5,
+  visits: 10,
+  offers: 12,
+};
+const TRENDING_ACTIVITY_FLOOR = 20; // weighted activity that counts as "fully hot" in a quiet pool
+// Demand-side and service posts aren't properties anyone can "trend" toward.
+const TRENDING_EXCLUDED_POST_TYPES = ["REQUIREMENT_BUY", "REQUIREMENT_RENT", "FLATMATE_SEEKING", "SERVICE_LISTING"];
+const TRENDING_CATEGORY_POST_TYPES = {
+  rent: ["PROPERTY_RENT", "FLATMATE_OFFER"],
+  sale: ["PROPERTY_SALE", "AGRICULTURAL_LISTING", "BUILDER_PROJECT", "INVESTMENT_OPPORTUNITY"],
+  pg: ["PG_HOSTEL"],
+  commercial: ["COMMERCIAL_LISTING"],
 };
 const TRENDING_VELOCITY_HALF_LIFE_DAYS = 5; // trending should skew newer than general recs (21d there)
 const TRENDING_NEAR_METERS = 60_000; // ~60km — tighter than the 150km reco radius; "near you" should feel local
@@ -166,6 +191,12 @@ class PersonalizationService {
 
     // Content-based feature matching
     score += this.getContentFeatureScore(property, userBehavior) * (weights.contentFeatures / 100);
+
+    // Search history boost — additive bonus when a property matches recent
+    // search terms (city, property type, price). Applied outside the weighted
+    // signals because it's reinforcement of existing intent, not a competing
+    // dimension.
+    score += this.getSearchHistoryBoost(property, userBehavior);
 
     // PG/Hostel-specific matching — uses flatmate profile data (gender, food
     // preference) and PG metadata to boost or penalize PG_HOSTEL posts.
@@ -335,16 +366,31 @@ class PersonalizationService {
 
     // ── Commute-time blending ─────────────────────────────────────────
     //
-    // If the user has a work location, blend proximity with commute time:
-    //   locationScore = 0.6 * proximity + 0.4 * commute
-    // This lets a property that's farther but faster to reach outscore
-    // one that's closer but has worse connectivity.
-    const workLocation = user.workLocation;
-    if (workLocation && workLocation.latitude && workLocation.longitude && proximityScore != null) {
+    // Collect all commute destinations: the primary workLocation plus any
+    // importantLocations (gym, school, parents' house — up to 3). Score
+    // commute against each and take the best, so a property that's close
+    // to ANY important place rises in ranking.
+    //
+    //   locationScore = 0.6 * proximity + 0.4 * bestCommuteScore
+    const destinations = [];
+    if (user.workLocation?.latitude && user.workLocation?.longitude) {
+      destinations.push(user.workLocation);
+    }
+    for (const loc of user.importantLocations || []) {
+      if (loc?.latitude && loc?.longitude) destinations.push(loc);
+    }
+
+    if (destinations.length > 0 && proximityScore != null) {
       try {
-        const commuteScore = await getCommuteScore(workLocation, property, distanceKm);
-        if (commuteScore != null) {
-          return Math.round(0.6 * proximityScore + 0.4 * commuteScore);
+        const commuteScores = await Promise.all(
+          destinations.map((dest) =>
+            getCommuteScore(dest, property, distanceKm).catch(() => null)
+          )
+        );
+        const validScores = commuteScores.filter((s) => s != null);
+        if (validScores.length > 0) {
+          const bestCommute = Math.max(...validScores);
+          return Math.round(0.6 * proximityScore + 0.4 * bestCommute);
         }
       } catch {
         // Commute API unavailable — fall through to proximity-only
@@ -583,6 +629,40 @@ class PersonalizationService {
    * Range: roughly -33 (hard mismatch) to +50 (perfect match).
    * Returns 0 when no profile data exists (neutral).
    */
+
+  /**
+   * Additive boost from recent search history. Each matching dimension
+   * (city, property type, price range) adds a small bonus, capped at +12.
+   */
+  static getSearchHistoryBoost(property, userBehavior) {
+    const signals = userBehavior.searchSignals;
+    if (!signals || signals.recentCount === 0) return 0;
+
+    let boost = 0;
+
+    if (signals.cities.length > 0 && property.city) {
+      const propCity = property.city.toLowerCase();
+      const propLocality = (property.locality || "").toLowerCase();
+      if (signals.cities.some((c) => propCity.includes(c) || propLocality.includes(c))) {
+        boost += 5;
+      }
+    }
+
+    if (signals.propertyTypes.length > 0 && property.propertyType) {
+      if (signals.propertyTypes.includes(property.propertyType)) {
+        boost += 4;
+      }
+    }
+
+    if (signals.priceRange && property.price) {
+      if (property.price >= signals.priceRange.min && property.price <= signals.priceRange.max) {
+        boost += 3;
+      }
+    }
+
+    return Math.min(boost, 12);
+  }
+
   static getPgMatchScore(property, user) {
     const pg = property.postMeta?.pgHostel || {};
     const profile = user?.flatmateProfile || {};
@@ -729,7 +809,7 @@ class PersonalizationService {
       }
 
       const user = await User.findById(userId)
-        .select('isVerified likedPosts savedPosts viewedPosts commentAnalytics')
+        .select('isVerified likedPosts savedPosts viewedPosts commentAnalytics searchHistory')
         .populate('likedPosts', 'price propertyType postType city amenities specifications updatedAt')
         .populate('savedPosts', 'price propertyType postType city amenities specifications updatedAt')
         .populate('viewedPosts.post', 'price propertyType postType city amenities specifications updatedAt')
@@ -857,6 +937,15 @@ class PersonalizationService {
 
       logger.info(`🎭 [RECOMMENDATION] Comment-based personalization - DominantIntent: ${dominantIntent}, PositiveRatio: ${(positiveRatio * 100).toFixed(1)}%, ActivityLevel: ${totalComments >= 10 ? 'high' : totalComments >= 5 ? 'medium' : 'low'}`);
 
+      // ── Search history signals ───────────────────────────────────────
+      // Parse recent search queries to extract city, property type, and
+      // price range signals that reinforce (or introduce) preferences the
+      // user hasn't yet engaged with via like/save/view.
+      const searchSignals = PersonalizationService._parseSearchHistory(
+        user.searchHistory || []
+      );
+      logger.info(`🔎 [RECOMMENDATION] Search signals - Cities: [${searchSignals.cities.join(', ')}], Types: [${searchSignals.propertyTypes.join(', ')}], PriceRange: ${searchSignals.priceRange ? `₹${searchSignals.priceRange.min}-₹${searchSignals.priceRange.max}` : 'none'}, Queries: ${searchSignals.recentCount}`);
+
       const behaviorData = {
         engagedProperties,
         typicalPriceRange,
@@ -864,13 +953,13 @@ class PersonalizationService {
         preferredPostTypes,
         totalEngagements: engagedProperties.length,
         isVerified: user.isVerified || false,
-        // New comment-based analytics
         commentKeywords,
         commentIntents,
         commentPropertyInterests,
         dominantIntent,
         positiveSentimentRatio: positiveRatio,
         commentActivityLevel: totalComments >= 10 ? 'high' : totalComments >= 5 ? 'medium' : 'low',
+        searchSignals,
       };
 
       // Cache the result with dynamic TTL based on user activity
@@ -925,6 +1014,112 @@ class PersonalizationService {
   }
 
   /**
+   * Parse search history into structured signals for feed scoring.
+   * Extracts cities, property types, and price ranges from recent queries.
+   */
+  static _parseSearchHistory(searchHistory) {
+    const result = { cities: [], propertyTypes: [], priceRange: null, recentCount: 0 };
+    if (!Array.isArray(searchHistory) || searchHistory.length === 0) return result;
+
+    const SEARCH_WINDOW_DAYS = 14;
+    const cutoff = new Date(Date.now() - SEARCH_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+    const recent = searchHistory.filter(
+      (s) => s.query && new Date(s.searchedAt) >= cutoff
+    );
+    result.recentCount = recent.length;
+    if (recent.length === 0) return result;
+
+    const TYPE_KEYWORDS = {
+      apartment: "Apartment", flat: "Apartment", "1bhk": "Apartment", "2bhk": "Apartment", "3bhk": "Apartment",
+      villa: "Villa", bungalow: "Villa", house: "House", independent: "House",
+      commercial: "Commercial", office: "Commercial", shop: "Commercial",
+      plot: "Plot", land: "Agricultural Land", farm: "Agricultural Land",
+      pg: "PG/Hostel", hostel: "PG/Hostel", paying: "PG/Hostel",
+      warehouse: "Warehouse", industrial: "Industrial",
+    };
+
+    const cityCounts = {};
+    const typeCounts = {};
+    const prices = [];
+
+    for (const { query } of recent) {
+      const lower = query.toLowerCase();
+      const words = lower.split(/[\s,]+/).filter(Boolean);
+
+      for (const word of words) {
+        if (TYPE_KEYWORDS[word]) {
+          const t = TYPE_KEYWORDS[word];
+          typeCounts[t] = (typeCounts[t] || 0) + 1;
+        }
+      }
+
+      const priceMatch = lower.match(
+        /(\d+(?:\.\d+)?)\s*(?:lakh|lac|l|cr|crore)/i
+      );
+      if (priceMatch) {
+        const num = parseFloat(priceMatch[1]);
+        const unit = priceMatch[0].toLowerCase();
+        const multiplier = /cr|crore/.test(unit) ? 10_000_000 : 100_000;
+        prices.push(num * multiplier);
+      }
+
+      const afterIn = lower.match(/(?:in|near|at|around)\s+([a-z\s]+?)(?:\s+(?:under|below|above|for|with|\d)|$)/);
+      if (afterIn) {
+        const loc = afterIn[1].trim();
+        if (loc.length >= 3 && !TYPE_KEYWORDS[loc]) {
+          cityCounts[loc] = (cityCounts[loc] || 0) + 1;
+        }
+      }
+    }
+
+    result.cities = Object.entries(cityCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([c]) => c);
+
+    result.propertyTypes = Object.entries(typeCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([t]) => t);
+
+    if (prices.length >= 2) {
+      result.priceRange = {
+        min: Math.min(...prices) * 0.8,
+        max: Math.max(...prices) * 1.2,
+      };
+    }
+
+    return result;
+  }
+
+  /**
+   * Invalidate the behavior cache AND the precomputed feed_candidates sorted
+   * set so the very next feed request recomputes scores with fresh engagement
+   * data. Called from like/save toggles for instant re-ranking.
+   */
+  static async clearTrendingCache(userId) {
+    try {
+      for await (const keys of redisClient.scanIterator({ MATCH: `trending-near:*${userId}:*`, COUNT: 100 })) {
+        const keyList = (Array.isArray(keys) ? keys : [keys]).filter((k) => typeof k === "string" && k);
+        if (keyList.length) await redisClient.del(keyList);
+      }
+    } catch (error) {
+      logger.warn("Failed to clear trending cache:", error?.message);
+    }
+  }
+
+  static async invalidateFeedOnEngagement(userId) {
+    try {
+      const behaviorKey = PERSONALIZATION_CACHE_KEY(userId, "behavior");
+      const candidateKey = `user:${userId}:feed_candidates`;
+      await redisClient.del([behaviorKey, candidateKey]);
+      logger.info(`♻️ Invalidated behavior cache + feed candidates for user: ${userId}`);
+    } catch (error) {
+      logger.warn("Failed to invalidate feed on engagement:", error);
+    }
+  }
+
+  /**
    * Invalidate personalization cache for a user
    */
   static async invalidatePersonalizationCache(userId) {
@@ -947,6 +1142,17 @@ class PersonalizationService {
   // recommendations until they roll out of the window. Source of truth is the
   // RecoEvent collection (durable, works without Redis); Redis is only a cache.
   static async getSuppressedPostIds(userId) {
+    const ids = await this.readSuppressedPostIds(userId);
+    // Feed "not interested" taps used to live only in this short-lived Redis
+    // list; they now write dismiss events, but honour what's still in it.
+    try {
+      const legacy = await redisClient.get(`user:${userId}:suppressed_reco`);
+      if (legacy) JSON.parse(legacy).forEach((id) => ids.add(String(id)));
+    } catch { /* redis optional */ }
+    return ids;
+  }
+
+  static async readSuppressedPostIds(userId) {
     try {
       const cached = await redisClient.get(SUPPRESS_KEY(userId));
       if (cached) return new Set(JSON.parse(cached));
@@ -971,8 +1177,13 @@ class PersonalizationService {
   }
 
   // What the user has told us they DON'T want, derived from dismiss reasons in
-  // the last 45 days: property types (wrong_type), localities (wrong_area) and
-  // a price ceiling (too_expensive). Used as a demotion in scoring.
+  // the last 45 days. Each signal is graded by how often it repeats, so one
+  // stray tap nudges the ranking while a consistent pattern reshapes it:
+  //   wrong_type    → that property type, stronger with every repeat
+  //   wrong_area    → that locality; the whole city only once ≥2 of its
+  //                   localities were rejected (one bad street ≠ a bad city)
+  //   too_expensive → a price ceiling per segment (rent vs sale), so a
+  //                   ₹50k/month rental can't cap every for-sale listing
   static async getNegativePreferences(userId) {
     try {
       const { default: RecoEvent } = await import("../models/RecoEvent.model.js");
@@ -989,27 +1200,44 @@ class PersonalizationService {
 
       const postIds = [...new Set(events.map((e) => String(e.post)))];
       const posts = await PropertyPost.find({ _id: { $in: postIds } })
-        .select("propertyType city locality price")
+        .select("propertyType postType city locality price")
         .lean() || [];
       const byId = new Map(posts.map((p) => [String(p._id), p]));
 
-      const rejectedTypes = new Set();
-      const rejectedAreas = new Set();
-      let priceCeiling = Infinity;
+      const typeCounts = {};
+      const localityCounts = {};
+      const cityLocalities = {};
+      const ceilings = {};
       for (const e of events) {
         const p = byId.get(String(e.post));
         if (!p) continue;
-        if (e.reason === "wrong_type" && p.propertyType) rejectedTypes.add(String(p.propertyType).toLowerCase());
-        if (e.reason === "wrong_area") {
-          if (p.locality) rejectedAreas.add(String(p.locality).toLowerCase());
-          if (p.city) rejectedAreas.add(String(p.city).toLowerCase());
+        const city = String(p.city || "").toLowerCase().trim();
+        const locality = String(p.locality || "").toLowerCase().trim();
+        if (e.reason === "wrong_type" && p.propertyType) {
+          const type = String(p.propertyType).toLowerCase();
+          typeCounts[type] = (typeCounts[type] || 0) + 1;
         }
-        if (e.reason === "too_expensive" && Number(p.price) > 0) priceCeiling = Math.min(priceCeiling, Number(p.price));
+        if (e.reason === "wrong_area") {
+          const key = locality ? `${city}|${locality}` : `${city}|`;
+          localityCounts[key] = (localityCounts[key] || 0) + 1;
+          if (city && locality) (cityLocalities[city] ||= new Set()).add(locality);
+        }
+        if (e.reason === "too_expensive" && Number(p.price) > 0) {
+          const segment = priceSegment(p.postType);
+          ceilings[segment] = Math.min(ceilings[segment] ?? Infinity, Number(p.price));
+        }
       }
+
+      const rejectedCities = Object.entries(cityLocalities)
+        .filter(([, locs]) => locs.size >= 2)
+        .map(([city]) => city);
       return {
-        rejectedTypes: [...rejectedTypes],
-        rejectedAreas: [...rejectedAreas],
-        priceCeiling: Number.isFinite(priceCeiling) ? Math.round(priceCeiling * 0.95) : null,
+        typeCounts,
+        localityCounts,
+        rejectedCities,
+        priceCeilings: Object.fromEntries(
+          Object.entries(ceilings).map(([segment, price]) => [segment, Math.round(price * 0.95)])
+        ),
       };
     } catch (error) {
       logger.warn("Failed to derive negative preferences:", error);
@@ -1021,12 +1249,19 @@ class PersonalizationService {
   static negativePreferencePenalty(property, neg = {}) {
     let mult = 1;
     const type = String(property.propertyType || "").toLowerCase();
-    if (neg.rejectedTypes?.length && neg.rejectedTypes.includes(type)) mult *= 0.35;
-    if (neg.rejectedAreas?.length) {
-      const hay = `${property.locality || ""} ${property.city || ""}`.toLowerCase();
-      if (neg.rejectedAreas.some((a) => a && hay.includes(a))) mult *= 0.35;
-    }
-    if (neg.priceCeiling && Number(property.price) >= neg.priceCeiling) mult *= 0.55;
+    const typeHits = neg.typeCounts?.[type] || 0;
+    if (typeHits) mult *= typeHits >= 3 ? 0.35 : typeHits === 2 ? 0.5 : 0.7;
+
+    const city = String(property.city || "").toLowerCase().trim();
+    const locality = String(property.locality || "").toLowerCase().trim();
+    // An area dismissal on a listing with no locality only matches other
+    // un-pinned listings in that city — never the whole city.
+    if (neg.localityCounts?.[`${city}|${locality}`]) mult *= 0.4;
+    else if (city && neg.rejectedCities?.includes(city)) mult *= 0.6;
+
+    const ceiling = neg.priceCeilings?.[priceSegment(property.postType)];
+    const price = Number(property.price) || 0;
+    if (ceiling && price >= ceiling) mult *= price >= ceiling * 1.5 ? 0.35 : 0.55;
     return mult;
   }
 
@@ -1072,6 +1307,10 @@ class PersonalizationService {
         await redisClient.del(SUPPRESS_KEY(userId));
       } catch { /* redis optional */ }
       this.invalidatePersonalizationCache(userId).catch(() => {});
+      // Re-rank everywhere, not just recommendations: the precomputed
+      // "For you" feed and any cached Trending lists for this user.
+      this.invalidateFeedOnEngagement(userId).catch(() => {});
+      this.clearTrendingCache(userId).catch(() => {});
     }
 
     return { inserted: clean.length, suppressed: dismissals.length };
@@ -1170,7 +1409,7 @@ class PersonalizationService {
   static async getTrendingLocations(userId, limit = 5) {
     try {
       logger.info(`🌍 [TRENDING LOCATIONS] Starting trending locations analysis for user ID: ${userId}`);
-      const user = await User.findById(userId).select("city homeBase preferredLocalities budgetMin budgetMax propertyTypePreferences commentAnalytics").lean();
+      const user = await User.findById(userId).lean();
       if (!user) return [];
 
       const userCity = user.city || user.homeBase;
@@ -1189,7 +1428,7 @@ class PersonalizationService {
 
       // Get all published properties with more details for better scoring
       const properties = await PropertyPost.find({ ...LIVE_POST_MATCH })
-        .select("city location price propertyType createdAt postMeta")
+        .select("city location price propertyType postType createdAt postMeta mediaUrls viewCount commentCount likedBy savedBy")
         .limit(1000)
         .lean() || [];
 
@@ -1200,9 +1439,15 @@ class PersonalizationService {
       const now = new Date();
       const RECENT_DAYS = 7; // Consider properties from last 7 days as recent
 
+      // Group by a normalised city name — "navi mumbai" and "Navi Mumbai" are
+      // one place, and listings without a city are skipped rather than
+      // bucketed under their GeoJSON object.
+      const cityLabel = (raw) =>
+        String(raw || "").trim().replace(/\s+/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
       properties.forEach((property) => {
-        const location = property.city || property.location || "Other";
-        
+        const location = cityLabel(property.city);
+        if (!location) return;
+
         if (!locationData[location]) {
           locationData[location] = {
             count: 0,
@@ -1212,7 +1457,41 @@ class PersonalizationService {
             propertyTypes: new Set(),
             amenities: new Set(),
             totalEngagement: 0,
+            rentPrices: [],
+            salePrices: [],
+            typeCounts: {},
+            lat: 0,
+            lon: 0,
+            coordCount: 0,
+            cover: null,
+            coverEngagement: -1,
           };
+        }
+        const bucket = locationData[location];
+        const likes = Array.isArray(property.likedBy) ? property.likedBy.length : 0;
+        const saves = Array.isArray(property.savedBy) ? property.savedBy.length : 0;
+        const engagement = (property.viewCount || 0) * 0.2 + (property.commentCount || 0) * 2 + likes * 3 + saves * 4;
+        // Typical prices only from plausible values — mislabelled listings
+        // (a "rent" of ₹2 Cr, a "sale" of ₹20k) would otherwise skew medians.
+        const price = Number(property.price) || 0;
+        if (RENTAL_POST_TYPES.has(property.postType)) {
+          if (price >= 1000 && price <= 500000) bucket.rentPrices.push(price);
+        } else if (price >= 200000) {
+          bucket.salePrices.push(price);
+        }
+        if (property.propertyType) {
+          bucket.typeCounts[property.propertyType] = (bucket.typeCounts[property.propertyType] || 0) + 1;
+        }
+        const coords = property.location?.coordinates;
+        if (Array.isArray(coords) && coords.length === 2 && (coords[0] || coords[1])) {
+          bucket.lon += coords[0];
+          bucket.lat += coords[1];
+          bucket.coordCount += 1;
+        }
+        const firstMedia = Array.isArray(property.mediaUrls) ? property.mediaUrls.find(Boolean) : null;
+        if (firstMedia && engagement > bucket.coverEngagement) {
+          bucket.cover = firstMedia;
+          bucket.coverEngagement = engagement;
         }
 
         locationData[location].count++;
@@ -1241,8 +1520,7 @@ class PersonalizationService {
           });
         }
 
-        // Track engagement (likes, views, comments)
-        locationData[location].totalEngagement += (property.engagementScore || 0) + (property.viewCount || 0) + (property.commentCount || 0);
+        locationData[location].totalEngagement += engagement;
       });
 
       logger.info(`🗺️ [TRENDING LOCATIONS] Found ${Object.keys(locationData).length} unique locations`);
@@ -1351,11 +1629,23 @@ class PersonalizationService {
         score += intentScore;
         if (intentScore > 0) scoreBreakdown.push(`intent:${intentScore}`);
 
-        return { 
-          location, 
-          count: data.count, 
+        const median = (arr) => {
+          if (!arr.length) return null;
+          const sorted = [...arr].sort((x, y) => x - y);
+          const mid = Math.floor(sorted.length / 2);
+          return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+        };
+        return {
+          location,
+          count: data.count,
           recentCount: data.recentCount,
           avgPrice: data.priceCount > 0 ? data.totalPrice / data.priceCount : null,
+          medianRent: median(data.rentPrices),
+          medianSalePrice: median(data.salePrices),
+          topTypes: Object.entries(data.typeCounts).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([type]) => type),
+          centroid: data.coordCount ? [data.lon / data.coordCount, data.lat / data.coordCount] : null,
+          coverImage: data.cover,
+          engagement: Math.round(data.totalEngagement),
           propertyTypes: [...data.propertyTypes],
           score,
           scoreBreakdown,
@@ -1387,11 +1677,22 @@ class PersonalizationService {
       });
 
       logger.info(`✅ [TRENDING LOCATIONS] Analysis complete for user ID: ${userId}`);
+      const { point: userPoint } = this.resolveUserPoint(user);
       return sortedLocations.map((item) => ({
         name: item.location,
         propertyCount: item.count,
-        isNearUser: userCity && item.location.toLowerCase().includes(userCity.toLowerCase()),
+        newThisWeek: item.recentCount,
+        isNearUser: Boolean(userCity && item.location.toLowerCase().includes(userCity.toLowerCase())),
         matchReasons: item.matchReasons.slice(0, 2), // Top 2 reasons
+        medianRent: item.medianRent,
+        medianSalePrice: item.medianSalePrice,
+        topTypes: item.topTypes,
+        coverImage: item.coverImage,
+        engagement: item.engagement,
+        distanceKm:
+          userPoint && item.centroid
+            ? Math.round(this.getDistanceKm(userPoint[1], userPoint[0], item.centroid[1], item.centroid[0]))
+            : null,
       }));
     } catch (error) {
       logger.error("Error fetching trending locations:", error);
@@ -1750,32 +2051,138 @@ class PersonalizationService {
   }
 
   /**
+   * Time-windowed engagement for a set of posts: this week, the week before,
+   * and the last 24h. Lifetime totals can't tell "hot now" from "was popular
+   * a month ago", so every signal here comes from a timestamped source.
+   * Viewers and event actors are de-duplicated per user so one person
+   * refreshing a page can't make a listing trend.
+   */
+  static async getRecentPostActivity(postIds) {
+    const activity = new Map();
+    if (!postIds.length) return activity;
+
+    const now = Date.now();
+    const d1 = new Date(now - 24 * 60 * 60 * 1000);
+    const d7 = new Date(now - 7 * 24 * 60 * 60 * 1000);
+    const d14 = new Date(now - 14 * 24 * 60 * 60 * 1000);
+    const blank = () => ({
+      views: 0, clicks: 0, likes: 0, saves: 0, shares: 0, comments: 0, visits: 0, offers: 0,
+      prevWeighted: 0, dayWeighted: 0,
+    });
+    const entry = (id) => {
+      const key = String(id);
+      if (!activity.has(key)) activity.set(key, blank());
+      return activity.get(key);
+    };
+    const windows = (field) => ({
+      cur: { $sum: { $cond: [{ $gte: [field, d7] }, 1, 0] } },
+      prev: { $sum: { $cond: [{ $lt: [field, d7] }, 1, 0] } },
+      day: { $sum: { $cond: [{ $gte: [field, d1] }, 1, 0] } },
+    });
+    const apply = (rows, key, weight) => {
+      for (const row of rows) {
+        const e = entry(row._id);
+        e[key] += row.cur;
+        e.prevWeighted += row.prev * weight;
+        e.dayWeighted += row.day * weight;
+      }
+    };
+
+    const [{ default: RecoEvent }, { default: Comment }, { default: VisitRequest }, { default: Offer }] = await Promise.all([
+      import("../models/RecoEvent.model.js"),
+      import("../models/Comment.model.js"),
+      import("../models/VisitRequest.model.js"),
+      import("../models/Offer.model.js"),
+    ]);
+
+    const safe = (promise, label) => promise.catch((err) => {
+      logger.warn(`[TRENDING NEAR YOU] ${label} activity lookup failed: ${err.message}`);
+      return [];
+    });
+
+    const [views, events, comments, visits, offers] = await Promise.all([
+      safe(User.aggregate([
+        { $match: { "viewedPosts.post": { $in: postIds } } },
+        { $unwind: "$viewedPosts" },
+        { $match: { "viewedPosts.post": { $in: postIds }, "viewedPosts.viewedAt": { $gte: d14 } } },
+        { $group: { _id: { post: "$viewedPosts.post", user: "$_id" }, last: { $max: "$viewedPosts.viewedAt" } } },
+        { $group: { _id: "$_id.post", ...windows("$last") } },
+      ]), "view"),
+      safe(RecoEvent.aggregate([
+        { $match: { post: { $in: postIds }, event: { $in: ["click", "like", "save", "share"] }, createdAt: { $gte: d14 } } },
+        { $group: { _id: { post: "$post", event: "$event", user: "$user" }, last: { $max: "$createdAt" } } },
+        { $group: { _id: { post: "$_id.post", event: "$_id.event" }, ...windows("$last") } },
+      ]), "event"),
+      safe(Comment.aggregate([
+        { $match: { post: { $in: postIds }, isDeleted: { $ne: true }, createdAt: { $gte: d14 } } },
+        { $group: { _id: "$post", ...windows("$createdAt") } },
+      ]), "comment"),
+      safe(VisitRequest.aggregate([
+        { $match: { post: { $in: postIds }, createdAt: { $gte: d14 } } },
+        { $group: { _id: "$post", ...windows("$createdAt") } },
+      ]), "visit"),
+      safe(Offer.aggregate([
+        { $match: { post: { $in: postIds }, createdAt: { $gte: d14 } } },
+        { $group: { _id: "$post", ...windows("$createdAt") } },
+      ]), "offer"),
+    ]);
+
+    apply(views, "views", TRENDING_ACTIVITY_WEIGHTS.views);
+    const eventKey = { click: "clicks", like: "likes", save: "saves", share: "shares" };
+    for (const [event, key] of Object.entries(eventKey)) {
+      apply(
+        events.filter((r) => r._id.event === event).map((r) => ({ ...r, _id: r._id.post })),
+        key,
+        TRENDING_ACTIVITY_WEIGHTS[key]
+      );
+    }
+    apply(comments, "comments", TRENDING_ACTIVITY_WEIGHTS.comments);
+    apply(visits, "visits", TRENDING_ACTIVITY_WEIGHTS.visits);
+    apply(offers, "offers", TRENDING_ACTIVITY_WEIGHTS.offers);
+
+    for (const e of activity.values()) {
+      e.weighted = Object.keys(TRENDING_ACTIVITY_WEIGHTS).reduce((sum, k) => sum + e[k] * TRENDING_ACTIVITY_WEIGHTS[k], 0);
+    }
+    return activity;
+  }
+
+  static getRecentPriceDropPct(property) {
+    const history = Array.isArray(property.priceHistory) ? property.priceHistory : [];
+    if (history.length < 2) return 0;
+    const last = history[history.length - 1];
+    const before = history[history.length - 2];
+    if (!last?.changedAt || Date.now() - new Date(last.changedAt).getTime() > 14 * 24 * 60 * 60 * 1000) return 0;
+    if (!(before?.price > 0) || !(last.price < before.price)) return 0;
+    return Math.round(((before.price - last.price) / before.price) * 100);
+  }
+
+  /**
    * "Trending Near You" — what's hot, close to where the user actually is
-   * right now. Distinct from getPersonalizedRecommendations (a general "for
-   * you" feed): this ranks primarily on proximity + engagement velocity,
-   * with personalization (budget/type fit) and freshness as secondary
-   * tie-breakers, so two users standing in the same spot still see slightly
-   * different orderings based on what they actually want.
+   * right now. Ranked on *recent* engagement velocity (last 7 days, with a
+   * 24h boost and week-over-week momentum) plus proximity, with
+   * personalization and freshness as tie-breakers.
    *
-   * Location precedence: a fresh GPS fix passed in for *this* request (the
-   * strongest, most literal "live location" signal) → the user's last saved
-   * location (≤30 days old) → a centroid for their city → no geo filtering
-   * at all (city-string match, then whatever's newest platform-wide).
+   * Location precedence: a fresh GPS fix passed in for *this* request → the
+   * user's last saved location (≤30 days old) → a centroid for their city →
+   * no geo filtering at all (city-string match, then newest platform-wide).
    *
    * @param {string} userId
-   * @param {{ lat?: number, lon?: number, limit?: number }} opts
+   * @param {{ lat?: number, lon?: number, limit?: number, radiusKm?: number, category?: string }} opts
    */
-  static async getTrendingNearYou(userId, { lat, lon, limit = 10 } = {}) {
+  static async getTrendingNearYou(userId, { lat, lon, limit = 10, radiusKm, category } = {}) {
     const user = await User.findById(userId).lean();
-    if (!user) return { properties: [], source: null };
+    if (!user) return { properties: [], source: null, area: null };
 
     const livePoint = Number.isFinite(lat) && Number.isFinite(lon) ? [lon, lat] : null;
     const { point: savedPoint, source: savedSource } = this.resolveUserPoint(user);
     const point = livePoint || savedPoint;
     const source = livePoint ? "live" : savedSource;
+    const fixedRadius = Number.isFinite(radiusKm) && radiusKm > 0 ? Math.min(radiusKm, 100) : null;
+    const categoryTypes = TRENDING_CATEGORY_POST_TYPES[category] || null;
 
     const cacheKey =
-      point && `trending-near:${userId}:${point[1].toFixed(2)}:${point[0].toFixed(2)}:${limit}`;
+      point &&
+      `trending-near:v2:${userId}:${point[1].toFixed(2)}:${point[0].toFixed(2)}:${limit}:${fixedRadius || "auto"}:${categoryTypes ? category : "all"}`;
     if (cacheKey) {
       try {
         const cached = await redisClient.get(cacheKey);
@@ -1783,10 +2190,18 @@ class PersonalizationService {
       } catch { /* redis optional — fall through to a fresh computation */ }
     }
 
-    const baseMatch = { ...LIVE_POST_MATCH, author: { $ne: userId } };
+    const [suppressed, negativePrefs] = await Promise.all([
+      this.getSuppressedPostIds(userId),
+      this.getNegativePreferences(userId),
+    ]);
+    const baseMatch = {
+      ...LIVE_POST_MATCH,
+      author: { $ne: userId },
+      postType: categoryTypes ? { $in: categoryTypes } : { $nin: TRENDING_EXCLUDED_POST_TYPES },
+    };
     const authorSelect = "fullName profilePic isOwnerVerified";
     const postFields =
-      "title price city locality propertyType postType mediaUrls author createdAt location likedBy savedBy commentCount viewCount";
+      "title price city locality propertyType postType listingType mediaUrls author createdAt location likedBy savedBy commentCount viewCount priceHistory";
 
     const geoNear = async (maxDistance) =>
       await PropertyPost.find({
@@ -1803,12 +2218,10 @@ class PersonalizationService {
     const workable = Math.max(Math.ceil(limit / 2), 4);
     if (point) {
       try {
-        pool = await geoNear(TRENDING_NEAR_METERS);
+        pool = await geoNear((fixedRadius || TRENDING_NEAR_METERS / 1000) * 1000);
         strategy = `geo:${source}`;
-        // Still geographically plausible, just wider — a real "nothing much
-        // trending within 60km" thin-market case, not a reason to jump to
-        // unrelated listings on the other side of the country.
-        if (pool.length < workable) {
+        // An explicit radius from the user is a promise — never widen past it.
+        if (!fixedRadius && pool.length < workable) {
           const wider = await geoNear(TRENDING_NEAR_METERS * 5);
           const seen = new Set(pool.map((p) => String(p._id)));
           const added = wider.filter((p) => !seen.has(String(p._id)));
@@ -1822,12 +2235,10 @@ class PersonalizationService {
       }
     }
 
-    // Falling back to the user's stored/home city only makes sense when we
-    // *don't* have an explicit live fix — if the request told us exactly
-    // where the user is right now (e.g. traveling, or just a fresher GPS
-    // ping than what's saved), silently substituting their home city would
-    // show them listings from somewhere they aren't currently at.
-    if (pool.length < workable && !livePoint) {
+    // Home-city fallback only without a live fix — substituting the saved
+    // city for an explicit current position would show listings from
+    // somewhere the user isn't.
+    if (pool.length < workable && !livePoint && !fixedRadius) {
       const cityRaw = (user.city || user.locationDetails?.city || user.homeBase || "").trim();
       if (cityRaw) {
         const cityPool = await PropertyPost.find({ ...baseMatch, city: new RegExp(escapeRegExp(cityRaw), "i") })
@@ -1841,10 +2252,6 @@ class PersonalizationService {
         strategy = strategy === "none" ? "city" : `${strategy}+city`;
       }
     }
-    // A genuinely location-blind fallback — no live fix, no saved location,
-    // no city — only then is "newest platform-wide" a reasonable substitute
-    // for "near you". If we DO have a point but it's just a thin market, an
-    // empty/small result is the honest answer, not unrelated listings.
     if (pool.length === 0 && !point) {
       pool = await PropertyPost.find(baseMatch)
         .select(postFields)
@@ -1854,50 +2261,91 @@ class PersonalizationService {
         .lean() || [];
       strategy = "national";
     }
-    if (pool.length === 0) return { properties: [], source: strategy };
 
-    const rawBehavior = await this.getUserBehavior(userId);
+    pool = pool.filter((p) => !suppressed.has(String(p._id)));
+    if (pool.length === 0) return { properties: [], source: strategy, area: null };
+
+    const [rawBehavior, activityByPost] = await Promise.all([
+      this.getUserBehavior(userId),
+      this.getRecentPostActivity(pool.map((p) => p._id)),
+    ]);
     const userBehavior = this.applyStatedPreferences(user, rawBehavior);
+
+    // Normalise activity against the busiest listing in *this* pool so a
+    // quiet town and a busy metro both get a meaningful spread — floored so
+    // that 2 views in a dead pool don't read as "100% hot".
+    const activityOf = (id) => activityByPost.get(String(id));
+    const activitySignal = (a) => (a ? a.weighted + a.dayWeighted * 2 : 0);
+    const maxActivity = Math.max(TRENDING_ACTIVITY_FLOOR, ...pool.map((p) => activitySignal(activityOf(p._id))));
 
     const scored = await Promise.all(pool.map(async (property) => {
       const distanceKm =
         point && Array.isArray(property.location?.coordinates)
           ? this.getDistanceKm(point[1], point[0], property.location.coordinates[1], property.location.coordinates[0])
           : null;
+      const activity = activityOf(property._id) || null;
+      const weekWeighted = activity?.weighted || 0;
+      const prevWeighted = activity?.prevWeighted || 0;
+
+      const hotScore = 100 * Math.log1p(activitySignal(activity)) / Math.log1p(maxActivity);
+      const growth = (weekWeighted + 1) / (prevWeighted + 1);
+      const momentumBonus = weekWeighted >= 5 ? Math.min(15, Math.max(0, (growth - 1) * 10)) : 0;
+      // Lifetime likes/saves have no timestamps, so they still contribute —
+      // at a minority weight — to cover engagement we can't window.
+      const legacyVelocity = this.getVelocityScore(property);
+      const velocityScore = Math.min(100, hotScore * 0.7 + legacyVelocity * 0.3 + momentumBonus);
+
       const proximityScore = this.getProximityScore(distanceKm);
-      const velocityScore = this.getVelocityScore(property);
       const personalizationScore = await this.calculatePropertyScore(property, user, userBehavior);
       const ageInDays = (Date.now() - new Date(property.createdAt).getTime()) / (1000 * 60 * 60 * 24);
       let recencyScore = 100 * Math.pow(0.5, Math.max(0, ageInDays) / TRENDING_VELOCITY_HALF_LIFE_DAYS);
-      // Hard staleness floor for trending: listings older than 30 days are penalized, > 60 days cannot trend
-      if (ageInDays > 60) {
-        recencyScore = 0;
-      } else if (ageInDays > 30) {
-        recencyScore *= 0.2;
-      }
+      if (ageInDays > 60) recencyScore = 0;
+      else if (ageInDays > 30) recencyScore *= 0.2;
 
-      const trendingScore =
+      const priceDropPct = this.getRecentPriceDropPct(property);
+      const negMult = this.negativePreferencePenalty(property, negativePrefs);
+      const trendingScore = negMult * Math.min(100,
         proximityScore * TRENDING_NEAR_WEIGHTS.proximity +
         velocityScore * TRENDING_NEAR_WEIGHTS.velocity +
         personalizationScore * TRENDING_NEAR_WEIGHTS.personalization +
-        recencyScore * TRENDING_NEAR_WEIGHTS.recency;
+        recencyScore * TRENDING_NEAR_WEIGHTS.recency +
+        (priceDropPct >= 3 ? Math.min(6, priceDropPct / 2) : 0)
+      );
 
-      // Distance is deliberately NOT repeated here — both the sidebar widget
-      // and the full page already show it as its own "X km away" line right
-      // next to the price, so adding it again as a reason chip just showed
-      // the same number twice on every card.
+      const enquiries = (activity?.visits || 0) + (activity?.offers || 0);
+      const growthPct = prevWeighted > 0 && weekWeighted >= 3 ? Math.round((growth - 1) * 100) : null;
       const reasons = [];
-      if (velocityScore >= 60) reasons.push("Gaining interest fast");
+      if (enquiries > 0) reasons.push(`${enquiries} ${enquiries === 1 ? "enquiry" : "enquiries"} this week`);
+      if (growthPct != null && growthPct >= 50 && weekWeighted >= 5) reasons.push(`Up ${growthPct}% vs last week`);
+      else if (prevWeighted === 0 && weekWeighted >= 8) reasons.push("Sudden spike in interest");
+      if (priceDropPct >= 3) reasons.push(`Price dropped ${priceDropPct}%`);
       if (personalizationScore >= 65) reasons.push("Matches your preferences");
-      if (ageInDays <= 2) reasons.push("New today");
+      if (ageInDays <= 2) reasons.push("Just listed");
 
-      return { property, distanceKm, trendingScore, reasons: reasons.slice(0, 2) };
+      return {
+        property,
+        distanceKm,
+        trendingScore,
+        reasons: reasons.slice(0, 3),
+        heat: hotScore,
+        stats: {
+          viewsThisWeek: activity?.views || 0,
+          savesThisWeek: (activity?.saves || 0),
+          likesThisWeek: (activity?.likes || 0),
+          enquiriesThisWeek: enquiries,
+          commentsThisWeek: activity?.comments || 0,
+          growthPct,
+          priceDropPct,
+          totalLikes: Array.isArray(property.likedBy) ? property.likedBy.length : 0,
+          totalSaves: Array.isArray(property.savedBy) ? property.savedBy.length : 0,
+        },
+      };
     }));
 
     scored.sort((a, b) => b.trendingScore - a.trendingScore);
 
     // Diversity cap — one seller or one property type shouldn't fill the
-    // whole widget just because they post often.
+    // whole list just because they post often.
     const perAuthor = new Map();
     const perType = new Map();
     const authorCap = 2;
@@ -1915,11 +2363,45 @@ class PersonalizationService {
       if (picked.length >= limit) break;
     }
 
+    const localityHeat = new Map();
+    let areaViews = 0;
+    let areaEnquiries = 0;
+    for (const item of scored) {
+      areaViews += item.stats.viewsThisWeek;
+      areaEnquiries += item.stats.enquiriesThisWeek;
+      const name = item.property.locality || item.property.city;
+      if (!name) continue;
+      const cur = localityHeat.get(name) || { name, listings: 0, activity: 0 };
+      cur.listings += 1;
+      cur.activity += activitySignal(activityOf(item.property._id));
+      localityHeat.set(name, cur);
+    }
+    const cityCounts = new Map();
+    pool.forEach((p) => p.city && cityCounts.set(p.city, (cityCounts.get(p.city) || 0) + 1));
+    const topCity = [...cityCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+
     const result = {
-      properties: picked.map(({ property, distanceKm, trendingScore, reasons }) =>
-        toTrendingCardDTO(property, { distanceKm, trendingScore, reasons })
-      ),
+      properties: picked.map(({ property, distanceKm, trendingScore, reasons, heat, stats }, index) => ({
+        ...toTrendingCardDTO(property, { distanceKm, trendingScore, reasons }),
+        rank: index + 1,
+        listingType: property.listingType || "",
+        heatLevel: heat >= 66 ? 3 : heat >= 33 ? 2 : 1,
+        stats,
+      })),
       source: strategy,
+      area: {
+        label: topCity,
+        // The farthest listing actually shown — more honest than the widened
+        // search radius, which can be 5x larger than anything returned.
+        radiusKm: fixedRadius || Math.max(1, Math.ceil(Math.max(0, ...picked.map((p) => p.distanceKm || 0)))),
+        activeListings: pool.length,
+        viewsThisWeek: areaViews,
+        enquiriesThisWeek: areaEnquiries,
+        hotLocalities: [...localityHeat.values()]
+          .sort((a, b) => b.activity - a.activity || b.listings - a.listings)
+          .slice(0, 4)
+          .map(({ name, listings }) => ({ name, listings })),
+      },
     };
 
     if (cacheKey) {
@@ -1940,7 +2422,15 @@ class PersonalizationService {
    * a hard budget gate over-prunes when price history is sparse or noisy.
    */
   static async getRecommendationCandidates(userId, user, limit) {
-    const baseMatch = { ...LIVE_POST_MATCH, author: { $ne: userId } };
+    // Buyers/tenants want properties; "looking for…" and service posts are
+    // only useful as leads to people on the supply side.
+    const role = String(user?.activeRole || user?.primaryRole || "").toLowerCase();
+    const wantsLeads = ["seller", "landlord", "broker", "builder", "pg owner"].includes(role);
+    const baseMatch = {
+      ...LIVE_POST_MATCH,
+      author: { $ne: userId },
+      postType: { $nin: wantsLeads ? ["SERVICE_LISTING"] : TRENDING_EXCLUDED_POST_TYPES },
+    };
     const authorSelect = "fullName profilePic activeRole primaryRole city isVerified isOwnerVerified ratingAvg ratingCount responseRate";
     // The local pool only needs enough headroom for the seen-filter + diversity
     // walk to have room — NOT `limit × 5`. A small catalogue can legitimately
@@ -2069,12 +2559,19 @@ class PersonalizationService {
       if (a.propertyType && a.propertyType === b.propertyType) overlap++;
     }
 
-    // City / locality
-    const aCity = String(a.city || "").toLowerCase();
-    const bCity = String(b.city || "").toLowerCase();
-    if (aCity || bCity) {
+    // Same neighbourhood — locality within a city. City alone is too coarse:
+    // treating every listing in the user's own city as "redundant" pushed
+    // far-away cities up the list purely for being different.
+    const placeKey = (p) => {
+      const city = String(p.city || "").toLowerCase().trim();
+      const locality = String(p.locality || "").toLowerCase().trim();
+      return locality ? `${city}|${locality}` : "";
+    };
+    const aPlace = placeKey(a);
+    const bPlace = placeKey(b);
+    if (aPlace || bPlace) {
       dimensions++;
-      if (aCity && aCity === bCity) overlap++;
+      if (aPlace && aPlace === bPlace) overlap++;
     }
 
     // Post type (listing intent)
@@ -2110,6 +2607,11 @@ class PersonalizationService {
     const selected = [];
     const remaining = [...candidates];
 
+    // Relevance on the same 0-100 scale as the similarity penalty — raw
+    // finalScores often sit in the 10-45 range, where a fixed 30-point
+    // diversity penalty would outweigh relevance entirely.
+    const maxScore = Math.max(...remaining.map((c) => c.finalScore || 0), 1e-6);
+
     // First pick: pure relevance (no diversity penalty yet)
     selected.push(remaining.shift());
 
@@ -2119,7 +2621,7 @@ class PersonalizationService {
 
       for (let i = 0; i < remaining.length; i++) {
         const candidate = remaining[i];
-        const relevance = candidate.finalScore;
+        const relevance = ((candidate.finalScore || 0) / maxScore) * 100;
 
         // Max similarity to any already-selected property
         let maxSim = 0;
@@ -2387,9 +2889,24 @@ class PersonalizationService {
       // and collaborative filtering, so cold-start users — who get neutral
       // 50s on every preference signal — still get a meaningfully ranked feed
       // instead of arbitrary DB order.
+      const { point: userPoint } = this.resolveUserPoint(user);
       const scoredProperties = await Promise.all(
         properties.map(async (property) => {
         const personalizationScore = await this.calculatePropertyScore(property, user, userBehavior);
+        const coords = property.location?.coordinates;
+        const distanceKm =
+          userPoint && Array.isArray(coords) && coords.length === 2 && (coords[0] || coords[1])
+            ? this.getDistanceKm(userPoint[1], userPoint[0], coords[1], coords[0])
+            : null;
+        // Explicit distance pull: the location signal inside personalization
+        // is only a fraction of the blend, which let a strong match 1,000 km
+        // away outrank good listings down the road.
+        let proximity = this.getProximityScore(distanceKm);
+        if (distanceKm == null && property.city && user.city) {
+          // No pin on the listing — fall back to whether it's in the user's city.
+          proximity = property.city.toLowerCase().trim() === String(user.city).toLowerCase().trim() ? 72 : 15;
+        }
+        const proximityMultiplier = userPoint || user.city ? 0.55 + 0.45 * (proximity / 100) : 1;
         const commentScore = this.calculateCommentBasedScore(property, userBehavior);
 
         const ageInDays = (Date.now() - new Date(property.createdAt).getTime()) / (1000 * 60 * 60 * 24);
@@ -2505,7 +3022,9 @@ class PersonalizationService {
         if (isAddressVerified) {
           reasons.push("Verified Address");
         }
-        if (property.locality && user.city && property.city?.toLowerCase() === user.city?.toLowerCase()) {
+        if (distanceKm != null && distanceKm <= 5) {
+          reasons.push("Close to you");
+        } else if (property.locality && user.city && property.city?.toLowerCase() === user.city?.toLowerCase()) {
           reasons.push(`In ${property.locality}`);
         } else if (property.city && user.city && property.city?.toLowerCase() === user.city?.toLowerCase()) {
           reasons.push("In your city");
@@ -2532,7 +3051,8 @@ class PersonalizationService {
           isAddressVerified,
           pCTR,
           reasons: reasons.slice(0, 2),
-          finalScore: blended * negMult * verifiedMultiplier * pCTRMultiplier * timeOfDayMultiplier * prefVectorMultiplier,
+          distanceKm: Number.isFinite(distanceKm) ? Math.round(distanceKm * 10) / 10 : null,
+          finalScore: blended * negMult * verifiedMultiplier * pCTRMultiplier * timeOfDayMultiplier * prefVectorMultiplier * proximityMultiplier,
         };
       })
       );
@@ -2615,6 +3135,9 @@ class PersonalizationService {
       //   same propertyType, same city, same postType, same price band (±20%)
       // Range: 0 (no overlap) to 1 (identical on all four).
       const MMR_LAMBDA = 0.7;
+      // mmrRerank takes the first element as the top pick, so the pool must be
+      // score-sorted — it was only sorted when session momentum happened to run.
+      candidatePool.sort((a, b) => b.finalScore - a.finalScore);
       const diverseRecommendations = this.mmrRerank(candidatePool, limit, MMR_LAMBDA);
 
       // ── Epsilon-Greedy Exploration ────────────────────────────────────

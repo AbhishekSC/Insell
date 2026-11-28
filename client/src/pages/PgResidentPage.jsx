@@ -57,7 +57,7 @@ export default function PgResidentPage() {
 
   if (loadingRes) {
     return (
-      <AppShell hideMobileHeader showBackButton hideHero title="My PG">
+      <AppShell hideHeader showBackButton hideHero title="My PG">
         <div className="flex items-center justify-center min-h-[60vh]">
           <div className="loading loading-spinner loading-lg" />
         </div>
@@ -67,7 +67,7 @@ export default function PgResidentPage() {
 
   if (!activeResidency) {
     return (
-      <AppShell hideMobileHeader showBackButton hideHero title="My PG">
+      <AppShell hideHeader showBackButton hideHero title="My PG">
         <div className="max-w-md mx-auto px-4 py-20 text-center">
           <Building2 size={48} className="mx-auto text-base-content/20 mb-4" />
           <h2 className="text-xl font-bold mb-2">No Active Residency</h2>
@@ -92,7 +92,7 @@ export default function PgResidentPage() {
   ];
 
   return (
-    <AppShell hideMobileHeader showBackButton hideHero title={pgName}>
+    <AppShell hideHeader showBackButton hideHero title={pgName}>
       <div className="max-w-2xl mx-auto px-4 pb-24">
         {/* Header */}
         <div className="mb-6">

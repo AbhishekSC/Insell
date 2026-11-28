@@ -212,6 +212,18 @@ export async function findCoinTransactions(filter, { skip, limit }) {
     .lean();
 }
 
+export async function findUsersByIds(ids, select) {
+  return User.find({ _id: { $in: ids } }).select(select).lean();
+}
+
+export async function findUserIdsMatching(regex, limit = 200) {
+  const users = await User.find({ $or: [{ fullName: regex }, { email: regex }] })
+    .select("_id")
+    .limit(limit)
+    .lean();
+  return users.map((u) => u._id);
+}
+
 export async function countCoinTransactions(filter) {
   const CoinTransaction = (await import("../../models/CoinTransaction.model.js")).default;
   return CoinTransaction.countDocuments(filter);

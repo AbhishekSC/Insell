@@ -26,6 +26,7 @@ import {
   reviewPropertyVerification,
   downloadPropertyBill,
   getPendingPgOwners,
+  downloadPgOwnerProof,
   approvePgOwner,
   rejectPgOwner,
 } from "../controllers/admin.controller.js";
@@ -128,6 +129,7 @@ router.get("/system-health", getDetailedHealth);
 
 // PG Owner approval management
 router.get("/pg-owners", getPendingPgOwners);
+router.get("/pg-owners/:id/proof-download", downloadPgOwnerProof);
 router.patch("/pg-owners/:id/approve", approvePgOwner);
 router.patch("/pg-owners/:id/reject", rejectPgOwner);
 

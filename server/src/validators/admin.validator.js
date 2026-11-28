@@ -1,4 +1,5 @@
 import { body, param } from "express-validator";
+import { COIN_GRANT_REASONS } from "../modules/admin/admin.constants.js";
 
 export const toggleUserBlockRules = [
   param("id").isMongoId().withMessage("Invalid user ID"),
@@ -8,10 +9,12 @@ export const adminCreditCoinsRules = [
   param("id").isMongoId().withMessage("Invalid user ID"),
   body("amount")
     .isInt({ min: 1 }).withMessage("Amount must be a positive integer"),
-  body("reason")
+  body("reasonType")
+    .isIn(Object.keys(COIN_GRANT_REASONS)).withMessage("Select a valid reason"),
+  body("note")
+    .optional({ values: "falsy" })
     .trim()
-    .notEmpty().withMessage("Reason is required")
-    .isLength({ max: 500 }).withMessage("Reason must be under 500 characters"),
+    .isLength({ max: 200 }).withMessage("Note must be under 200 characters"),
 ];
 
 export const createAnnouncementRules = [

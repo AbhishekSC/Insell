@@ -13,3 +13,12 @@ export const LIVE_USERS_WINDOW_MINUTES = 5;
 export const ANNOUNCEMENT_MAX_LENGTH = 240;
 
 export const COIN_AMOUNT_MAX = 10000;
+
+export const COIN_GRANT_REASONS = {
+  PROMOTIONAL: "Promotional",
+  BONUS: "Bonus",
+  CONTEST_REWARD: "Contest reward",
+  REFERRAL_ADJUSTMENT: "Referral adjustment",
+  COMPENSATION: "Compensation",
+  CORRECTION: "Balance correction",
+};

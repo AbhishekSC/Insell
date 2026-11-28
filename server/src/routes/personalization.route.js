@@ -152,6 +152,7 @@ router.get("/trending-localities", verifyUser, requireVerified, async (req, res)
  * GET /personalization/trending-near-you
  * Real properties trending close to the user right now — proximity +
  * engagement velocity first, personalization + freshness as tie-breakers.
+ * ?radiusKm (optional) caps the search radius; ?category = rent|sale|pg|commercial.
  * ?lat & ?lon (optional) — a fresh GPS fix from the browser for *this*
  * request takes priority over the user's saved location; both optional,
  * falls back to their saved location / city.
@@ -166,16 +167,22 @@ router.get("/trending-near-you", verifyUser, requireVerified, async (req, res) =
     const lat = Number(req.query.lat);
     const lon = Number(req.query.lon);
 
+    const radiusKm = Number(req.query.radiusKm);
+    const category = ["rent", "sale", "pg", "commercial"].includes(req.query.category) ? req.query.category : undefined;
+
     const result = await PersonalizationService.getTrendingNearYou(userId, {
       lat: Number.isFinite(lat) ? lat : undefined,
       lon: Number.isFinite(lon) ? lon : undefined,
       limit,
+      radiusKm: Number.isFinite(radiusKm) && radiusKm > 0 ? radiusKm : undefined,
+      category,
     });
 
     return sendSuccessResponse(res, 200, "Trending near you fetched successfully", {
       properties: result.properties,
       count: result.properties.length,
       source: result.source,
+      area: result.area,
     });
   } catch (error) {
     logger.error("Error in trending-near-you endpoint:", error);
