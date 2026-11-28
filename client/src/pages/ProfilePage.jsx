@@ -15,7 +15,8 @@ import ReferralCard from "../components/ReferralCard";
 import axiosInstance from "../lib/axios";
 import { ALL_ROLES } from "../components/ProfileContent";
 
-function SectionCard({ icon: Icon, iconColor = "text-primary", title, subtitle, children }) {
+function SectionCard({ icon, iconColor = "text-primary", title, subtitle, children }) {
+  const Icon = icon;
   return (
     <div className="rounded-2xl border border-base-300/80 bg-base-100 shadow-sm">
       <div className="flex items-center gap-3 border-b border-base-200/60 px-5 py-4">

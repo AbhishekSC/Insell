@@ -273,20 +273,20 @@ export default function ProfileContent() {
 
       {/* ── Tab bar ── */}
       <div className="mb-4 flex gap-1 rounded-xl bg-base-200/60 p-1">
-        {TABS.map(({ key, label, icon: I }) => (
+        {TABS.map((tab) => (
           <button
-            key={key}
+            key={tab.key}
             type="button"
-            onClick={() => setActiveTab(key)}
+            onClick={() => setActiveTab(tab.key)}
             className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-[11px] sm:text-xs font-semibold transition ${
-              activeTab === key
+              activeTab === tab.key
                 ? "bg-base-100 text-primary shadow-sm"
                 : "text-base-content/45 hover:text-base-content/70"
             }`}
           >
-            <I className="size-3.5 sm:size-4" />
-            <span className="hidden sm:inline">{label}</span>
-            <span className="sm:hidden">{label.split(" ").pop()}</span>
+            <tab.icon className="size-3.5 sm:size-4" />
+            <span className="hidden sm:inline">{tab.label}</span>
+            <span className="sm:hidden">{tab.label.split(" ").pop()}</span>
           </button>
         ))}
       </div>
@@ -496,9 +496,9 @@ export default function ProfileContent() {
               </p>
 
               <div className="flex gap-2">
-                {[{ key: "upload", icon: UploadCloud, label: "Upload" }, { key: "url", icon: Link2, label: "URL" }].map(({ key, icon: I, label }) => (
-                  <button key={key} type="button" onClick={() => setImageMode(key)} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${imageMode === key ? "bg-primary/10 text-primary ring-1 ring-primary/20" : "bg-base-200/50 text-base-content/50 hover:bg-base-200"}`}>
-                    <I className="size-3.5" />{label}
+                {[{ key: "upload", icon: UploadCloud, label: "Upload" }, { key: "url", icon: Link2, label: "URL" }].map((mode) => (
+                  <button key={mode.key} type="button" onClick={() => setImageMode(mode.key)} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${imageMode === mode.key ? "bg-primary/10 text-primary ring-1 ring-primary/20" : "bg-base-200/50 text-base-content/50 hover:bg-base-200"}`}>
+                    <mode.icon className="size-3.5" />{mode.label}
                   </button>
                 ))}
               </div>

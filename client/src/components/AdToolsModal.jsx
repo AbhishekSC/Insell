@@ -510,7 +510,6 @@ export default function AdToolsModal({ isOpen, onClose, preselectedPost = null }
               ) : (
                 campaigns.map((camp) => {
                   const isActive = camp.status === "active" && !camp.isExpired;
-                  const isPaused = camp.status !== "active" && !camp.isExpired;
                   const name = camp.companyName || camp.title || "Ad";
                   const endingSoon = !camp.isExpired && camp.daysRemaining <= 1;
                   const ctr = String(camp.ctr ?? 0).replace(/%$/, "");

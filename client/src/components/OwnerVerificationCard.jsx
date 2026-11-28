@@ -137,12 +137,12 @@ export default function OwnerVerificationCard() {
                 { step: "1", label: "Upload ID or proof", icon: FileText },
                 { step: "2", label: "Admin reviews it", icon: Clock },
                 { step: "3", label: "Badge goes live", icon: BadgeCheck },
-              ].map(({ step, label, icon: I }, i) => (
-                <div key={step} className="flex flex-1 flex-col items-center gap-1 text-center">
+              ].map((item) => (
+                <div key={item.step} className="flex flex-1 flex-col items-center gap-1 text-center">
                   <div className="grid size-8 place-items-center rounded-lg bg-base-100 shadow-sm">
-                    <I className="size-3.5 text-primary" />
+                    <item.icon className="size-3.5 text-primary" />
                   </div>
-                  <p className="text-[10px] font-medium text-base-content/50">{label}</p>
+                  <p className="text-[10px] font-medium text-base-content/50">{item.label}</p>
                 </div>
               ))}
             </div>
