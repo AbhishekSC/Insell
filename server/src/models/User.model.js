@@ -259,6 +259,23 @@ const userSchema = new mongoose.Schema(
       },
       default: null,
     },
+    importantLocations: {
+      type: [
+        {
+          latitude: Number,
+          longitude: Number,
+          label: String,
+          address: String,
+          city: String,
+          state: String,
+        },
+      ],
+      default: [],
+      validate: {
+        validator: (arr) => arr.length <= 3,
+        message: "You can add up to 3 important locations",
+      },
+    },
     flatmateProfile: {
       type: {
         gender: { type: String, enum: ["Male", "Female", "Other", ""], default: "" },
@@ -298,6 +315,12 @@ const userSchema = new mongoose.Schema(
         priceRangeMax: { type: Number, default: 0, min: 0 },
         yearsOperating: { type: Number, default: 0, min: 0 },
         propertyOwnership: { type: String, enum: ["owned", "leased", "managed", ""], default: "" },
+        ownershipProofType: {
+          type: String,
+          enum: ["electricity_bill", "property_tax_receipt", "sale_deed", "lease_agreement", "management_agreement", ""],
+          default: "",
+        },
+        ownershipProofUrl: { type: String, trim: true, default: "" },
         idProofType: { type: String, trim: true, default: "" },
         idProofNumber: { type: String, trim: true, default: "" },
         registeredAt: { type: Date, default: null },

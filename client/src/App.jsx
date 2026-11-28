@@ -35,7 +35,8 @@ const GuestLandingPage = lazy(() => import("./pages/GuestLandingPage"));
 const PropertyToolsPage = lazy(() => import("./pages/PropertyToolsPage"));
 const MarketplacePage = lazy(() => import("./pages/MarketplacePage"));
 const MarketplaceDetailPage = lazy(() => import("./pages/MarketplaceDetailPage"));
-const PropertyDetailPage = lazy(() => import("./pages/PropertyDetailPage"));
+const loadPropertyDetailPage = () => import("./pages/PropertyDetailPage");
+const PropertyDetailPage = lazy(loadPropertyDetailPage);
 const PublicPropertyDetailPage = lazy(() => import("./pages/PublicPropertyDetailPage"));
 const NewsPage = lazy(() => import("./pages/NewsPage"));
 const TrendingLocalitiesPage = lazy(() => import("./pages/TrendingLocalitiesPage"));
@@ -129,6 +130,20 @@ function App() {
     if (!isPostHogEnabled()) return;
     posthog.capture("$pageview", { $current_url: window.location.href });
   }, [location.pathname]);
+
+  // React Router keeps the old screen (feed + its navbar) on display until a
+  // lazy route's chunk arrives, so a cold tap on a post showed the marketplace
+  // for seconds on slow phones. Warm the detail page chunk while idle.
+  useEffect(() => {
+    if (!authUser?._id) return undefined;
+    const preload = () => { loadPropertyDetailPage().catch(() => {}); };
+    if ("requestIdleCallback" in window) {
+      const id = window.requestIdleCallback(preload, { timeout: 4000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = setTimeout(preload, 2000);
+    return () => clearTimeout(timer);
+  }, [authUser?._id]);
 
   // Scroll to top on forward navigation for pages that don't manage their own
   // scroll restoration. The marketplace feed handles its own via

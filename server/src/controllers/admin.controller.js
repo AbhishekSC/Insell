@@ -25,6 +25,7 @@ export {
   reviewPropertyVerification,
   downloadPropertyBill,
   getPendingPgOwners,
+  downloadPgOwnerProof,
   approvePgOwner,
   rejectPgOwner,
 } from "../modules/admin/admin.controller.js";

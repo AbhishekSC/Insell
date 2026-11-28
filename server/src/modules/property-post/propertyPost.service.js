@@ -951,6 +951,7 @@ export async function toggleLike(user, postId) {
       await invalidateDiscoverCache(user._id);
       await invalidateActivityCache(user._id);
       await PersonalizationService.invalidatePersonalizationCache(user._id);
+      await PersonalizationService.invalidateFeedOnEngagement(user._id);
       if (post.city) await invalidateHotCityCache(post.city);
     } catch (cacheErr) { logger.warn("Async cache invalidation error on like:", cacheErr?.message); }
   });
@@ -991,6 +992,7 @@ export async function toggleSave(user, postId) {
       await invalidateDiscoverCache(user._id);
       await invalidateActivityCache(user._id);
       await PersonalizationService.invalidatePersonalizationCache(user._id);
+      await PersonalizationService.invalidateFeedOnEngagement(user._id);
       if (post.city) await invalidateHotCityCache(post.city);
     } catch (cacheErr) { logger.warn("Async cache invalidation error on save:", cacheErr?.message); }
   });

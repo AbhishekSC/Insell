@@ -2278,94 +2278,139 @@ export default function PropertyDetailPage() {
 
                 {/* Price Alert */}
                 {!isOwner && !isRequirementPost && postData.price > 0 && (
-                  <div className="bg-base-100 rounded-2xl shadow-sm border border-base-300 px-5 py-3">
+                  <div className="bg-base-100 rounded-2xl shadow-sm border border-base-300 px-4 py-3.5">
                     <PriceAlertButton postId={postData._id} currentPrice={postData.price} />
                   </div>
                 )}
 
                 {/* PG Booking Status */}
                 {!isOwner && isPgPost && myBooking && (
-                  <div className={`rounded-2xl border p-4 ${
-                    myBooking.status === "pending" ? "border-warning/30 bg-warning/5" :
-                    myBooking.status === "active" ? "border-success/30 bg-success/5" :
-                    myBooking.status === "rejected" ? "border-error/30 bg-error/5" :
-                    "border-primary/30 bg-primary/5"
-                  }`}>
-                    <div className="flex items-center justify-between mb-2">
-                      <p className={`text-sm font-bold ${
-                        myBooking.status === "pending" ? "text-warning" :
-                        myBooking.status === "active" ? "text-success" :
-                        myBooking.status === "rejected" ? "text-error" : "text-primary"
-                      }`}>
-                        {myBooking.status === "pending" && "Booking Pending"}
-                        {myBooking.status === "approved" && "Approved — Move In!"}
-                        {myBooking.status === "active" && "You're a Resident"}
-                        {myBooking.status === "rejected" && "Request Declined"}
-                      </p>
-                      <div className="flex items-center gap-0.5">
-                        {["pending", "approved", "active"].map((s, i) => {
+                  <div className="rounded-2xl bg-base-100 shadow-sm border border-base-300 overflow-hidden">
+                    {/* Status header bar */}
+                    <div className={`px-4 py-3 ${
+                      myBooking.status === "pending" ? "bg-warning/10" :
+                      myBooking.status === "active" ? "bg-success/10" :
+                      myBooking.status === "rejected" ? "bg-error/10" :
+                      "bg-primary/10"
+                    }`}>
+                      <div className="flex items-center gap-2.5">
+                        <div className={`grid size-9 shrink-0 place-items-center rounded-xl ${
+                          myBooking.status === "pending" ? "bg-warning/20" :
+                          myBooking.status === "active" ? "bg-success/20" :
+                          myBooking.status === "rejected" ? "bg-error/20" :
+                          "bg-primary/20"
+                        }`}>
+                          <Home className={`size-4.5 ${
+                            myBooking.status === "pending" ? "text-warning" :
+                            myBooking.status === "active" ? "text-success" :
+                            myBooking.status === "rejected" ? "text-error" : "text-primary"
+                          }`} />
+                        </div>
+                        <div className="flex-1">
+                          <p className={`text-sm font-bold ${
+                            myBooking.status === "pending" ? "text-warning" :
+                            myBooking.status === "active" ? "text-success" :
+                            myBooking.status === "rejected" ? "text-error" : "text-primary"
+                          }`}>
+                            {myBooking.status === "pending" && "Booking Pending"}
+                            {myBooking.status === "approved" && "Approved — Move In!"}
+                            {myBooking.status === "active" && "You're a Resident"}
+                            {myBooking.status === "rejected" && "Request Declined"}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="px-4 py-3 space-y-2.5">
+                      {/* Progress steps */}
+                      <div className="flex items-center gap-1">
+                        {["Applied", "Approved", "Resident"].map((label, i) => {
                           const steps = ["pending", "approved", "active"];
                           const currentIdx = steps.indexOf(myBooking.status);
                           const isReject = myBooking.status === "rejected";
                           const done = !isReject && currentIdx >= i;
                           return (
-                            <div key={s} className="flex items-center">
-                              <div className={`size-2 rounded-full ${isReject && i === 0 ? "bg-error" : done ? "bg-success" : "bg-base-300"}`} />
-                              {i < 2 && <div className={`w-3 h-px ${done && currentIdx > i ? "bg-success" : "bg-base-300"}`} />}
+                            <div key={label} className="flex flex-1 items-center gap-1">
+                              <div className="flex flex-col items-center gap-0.5 flex-1">
+                                <div className={`h-1.5 w-full rounded-full ${
+                                  isReject && i === 0 ? "bg-error" : done ? "bg-success" : "bg-base-300"
+                                }`} />
+                                <span className={`text-[9px] font-semibold uppercase tracking-wide ${
+                                  done ? "text-success" : isReject && i === 0 ? "text-error" : "text-base-content/30"
+                                }`}>{label}</span>
+                              </div>
                             </div>
                           );
                         })}
                       </div>
-                    </div>
-                    <p className="text-xs text-base-content/60">
-                      {myBooking.roomType} · ₹{myBooking.monthlyRent?.toLocaleString("en-IN")}/mo
-                    </p>
-                    {myBooking.assignedRoom && (
-                      <p className="text-xs text-base-content/60">Room {myBooking.assignedRoom}{myBooking.assignedBed ? ` · Bed ${myBooking.assignedBed}` : ""}</p>
-                    )}
-                    {myBooking.ownerNote && myBooking.status !== "pending" && (
-                      <div className="mt-2 rounded-lg bg-base-100/60 px-2.5 py-1.5">
-                        <p className="text-[11px] text-base-content/60 italic">&ldquo;{myBooking.ownerNote}&rdquo;</p>
-                      </div>
-                    )}
-                    {myBooking.status === "pending" && (
-                      <div className="mt-2 flex items-center justify-between">
-                        <p className="text-[11px] text-base-content/40">Waiting for owner review</p>
-                        <button
-                          onClick={() => cancelBooking(myBooking._id, {
-                            onSuccess: () => toast.success("Booking request cancelled"),
-                            onError: (err) => toast.error(err.response?.data?.message || "Failed to cancel"),
-                          })}
-                          disabled={isCancelling}
-                          className="text-[11px] font-medium text-error hover:underline flex items-center gap-0.5"
-                        >
-                          {isCancelling ? <span className="loading loading-spinner loading-xs" /> : <X className="size-3" />}
-                          Cancel
-                        </button>
-                      </div>
-                    )}
-                    {myBooking.status === "active" && (
-                      <button className="mt-2 text-xs font-semibold text-primary hover:underline" onClick={() => navigate("/my-pg")}>
-                        Go to My PG →
-                      </button>
-                    )}
-                    {myBooking.status === "rejected" && (
-                      <div className="mt-2 flex items-center gap-2">
-                        <button className="text-xs font-semibold text-primary hover:underline" onClick={() => setShowPgBookingModal(true)}>
-                          Re-apply
-                        </button>
-                        {postData?.author?.phone && (
-                          <a
-                            href={`https://wa.me/${postData.author.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent("Hi, I'd like to discuss my PG booking request.")}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-xs font-medium text-success hover:underline"
-                          >
-                            Contact Owner
-                          </a>
+
+                      {/* Room details */}
+                      <div className="flex items-center gap-2 rounded-lg bg-base-200/50 px-3 py-2">
+                        <span className="text-xs text-base-content/70">{myBooking.roomType}</span>
+                        <span className="text-base-content/20">·</span>
+                        <span className="text-xs font-semibold text-base-content">₹{myBooking.monthlyRent?.toLocaleString("en-IN")}/mo</span>
+                        {myBooking.assignedRoom && (
+                          <>
+                            <span className="text-base-content/20">·</span>
+                            <span className="text-xs text-base-content/70">Room {myBooking.assignedRoom}{myBooking.assignedBed ? `, Bed ${myBooking.assignedBed}` : ""}</span>
+                          </>
                         )}
                       </div>
-                    )}
+
+                      {myBooking.ownerNote && myBooking.status !== "pending" && (
+                        <div className="rounded-lg border border-base-300/50 bg-base-200/30 px-3 py-2">
+                          <p className="text-[11px] text-base-content/60 italic">&ldquo;{myBooking.ownerNote}&rdquo;</p>
+                        </div>
+                      )}
+
+                      {myBooking.status === "pending" && (
+                        <div className="flex items-center justify-between pt-1">
+                          <p className="text-[11px] text-base-content/40 flex items-center gap-1">
+                            <Clock className="size-3" />
+                            Waiting for owner review
+                          </p>
+                          <button
+                            onClick={() => cancelBooking(myBooking._id, {
+                              onSuccess: () => toast.success("Booking request cancelled"),
+                              onError: (err) => toast.error(err.response?.data?.message || "Failed to cancel"),
+                            })}
+                            disabled={isCancelling}
+                            className="text-[11px] font-medium text-error/60 hover:text-error transition-colors flex items-center gap-0.5"
+                          >
+                            {isCancelling ? <span className="loading loading-spinner loading-xs" /> : <X className="size-3" />}
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                      {myBooking.status === "active" && (
+                        <button
+                          className="w-full rounded-xl bg-success/10 py-2 text-xs font-semibold text-success hover:bg-success/20 transition-colors"
+                          onClick={() => navigate("/my-pg")}
+                        >
+                          Go to My PG →
+                        </button>
+                      )}
+                      {myBooking.status === "rejected" && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            className="flex-1 rounded-xl bg-primary py-2 text-xs font-semibold text-white hover:bg-primary/90 transition-colors"
+                            onClick={() => setShowPgBookingModal(true)}
+                          >
+                            Re-apply
+                          </button>
+                          {postData?.author?.phone && (
+                            <a
+                              href={`https://wa.me/${postData.author.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent("Hi, I'd like to discuss my PG booking request.")}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex-1 rounded-xl border border-success/30 py-2 text-center text-xs font-semibold text-success hover:bg-success/5 transition-colors"
+                            >
+                              Contact Owner
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 

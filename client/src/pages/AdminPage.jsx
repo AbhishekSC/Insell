@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Coins,
   Download,
   ExternalLink,
   Eye,
@@ -52,6 +53,15 @@ import AppShell from "../components/AppShell";
 import UserAvatar from "../components/UserAvatar";
 import axiosInstance from "../lib/axios";
 import { downloadVerificationReportPDF } from "../lib/pdfReportService";
+
+const COIN_GRANT_REASONS = [
+  { value: "PROMOTIONAL", label: "Promotional", emoji: "📣" },
+  { value: "BONUS", label: "Bonus", emoji: "🎁" },
+  { value: "CONTEST_REWARD", label: "Contest reward", emoji: "🏆" },
+  { value: "REFERRAL_ADJUSTMENT", label: "Referral adjustment", emoji: "🤝" },
+  { value: "COMPENSATION", label: "Compensation", emoji: "🩹" },
+  { value: "CORRECTION", label: "Balance correction", emoji: "🛠️" },
+];
 
 const ROLE_OPTIONS = ["Buyer", "Seller", "Tenant", "Landlord", "Broker", "Builder"];
 
@@ -273,7 +283,8 @@ function UsersPanel() {
   const [confirmTarget, setConfirmTarget] = useState(null);
   const [coinTarget, setCoinTarget] = useState(null);
   const [coinAmount, setCoinAmount] = useState("");
-  const [coinReason, setCoinReason] = useState("");
+  const [coinReasonType, setCoinReasonType] = useState("");
+  const [coinNote, setCoinNote] = useState("");
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -319,15 +330,14 @@ function UsersPanel() {
   });
 
   const { mutate: creditCoins, isPending: isCreditPending } = useMutation({
-    mutationFn: async ({ userId, amount, reason }) => {
-      const response = await axiosInstance.post(`/admin/users/${userId}/credit-coins`, { amount, reason });
+    mutationFn: async ({ userId, amount, reasonType, note }) => {
+      const response = await axiosInstance.post(`/admin/users/${userId}/credit-coins`, { amount, reasonType, note });
       return response.data?.data;
     },
     onSuccess: (result) => {
       toast.success(`${result.coinsGranted} coins credited! New balance: ${result.newBalance}`);
+      queryClient.invalidateQueries({ queryKey: ["adminCoinHistory"] });
       setCoinTarget(null);
-      setCoinAmount("");
-      setCoinReason("");
     },
     onError: (error) => {
       toast.error(error?.response?.data?.message || "Failed to credit coins");
@@ -340,8 +350,8 @@ function UsersPanel() {
   };
 
   const handleCreditCoins = () => {
-    if (!coinTarget || !coinAmount) return;
-    creditCoins({ userId: coinTarget._id, amount: Number(coinAmount), reason: coinReason });
+    if (!coinTarget || !coinAmount || !coinReasonType) return;
+    creditCoins({ userId: coinTarget._id, amount: Number(coinAmount), reasonType: coinReasonType, note: coinNote.trim() });
   };
 
   return (
@@ -451,10 +461,10 @@ function UsersPanel() {
                     <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
-                        onClick={() => { setCoinTarget(user); setCoinAmount(""); setCoinReason(""); }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/30 px-3 py-1.5 text-xs font-semibold text-amber-600 transition-colors hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-900/20"
+                        onClick={() => { setCoinTarget(user); setCoinAmount(""); setCoinReasonType(""); setCoinNote(""); }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-primary/25 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
                       >
-                        <Sparkles className="size-3.5" />
+                        <Coins className="size-3.5" />
                         Grant Coins
                       </button>
                       <button
@@ -519,57 +529,118 @@ function UsersPanel() {
 
       {coinTarget
         ? createPortal(
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-              <div className="w-full max-w-sm rounded-2xl bg-base-100 p-6 shadow-xl">
-                <div className="mx-auto grid size-12 place-items-center rounded-full bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400">
-                  <Sparkles className="size-6" />
-                </div>
-                <h3 className="mt-4 text-center text-lg font-semibold text-base-content">Grant Coins</h3>
-                <p className="mt-1 text-center text-sm text-base-content/60">
-                  Credit bonus coins to <span className="font-semibold">{coinTarget.fullName}</span>
-                </p>
-
-                <div className="mt-4 space-y-3">
-                  <div>
-                    <label className="mb-1.5 block text-sm font-medium text-base-content">Amount *</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={10000}
-                      value={coinAmount}
-                      onChange={(e) => setCoinAmount(e.target.value)}
-                      placeholder="e.g. 250"
-                      className="w-full rounded-lg border border-base-300 bg-base-100 px-3 py-2 text-sm text-base-content placeholder:text-base-content/40 focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400"
-                    />
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !isCreditPending && setCoinTarget(null)}>
+              <div className="w-full max-w-md overflow-hidden rounded-2xl bg-base-100 shadow-xl" onClick={(e) => e.stopPropagation()}>
+                {/* Header */}
+                <div className="flex items-center gap-3 border-b border-base-200 px-5 py-4">
+                  <UserAvatar src={coinTarget.profilePic} name={coinTarget.fullName} sizeClass="size-10" />
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-base font-bold text-base-content">Grant coins</h3>
+                    <p className="truncate text-xs text-base-content/50">to {coinTarget.fullName}{coinTarget.email ? ` · ${coinTarget.email}` : ""}</p>
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-sm font-medium text-base-content">Reason (optional)</label>
-                    <input
-                      type="text"
-                      value={coinReason}
-                      onChange={(e) => setCoinReason(e.target.value)}
-                      placeholder="e.g. Promotional bonus, contest winner"
-                      maxLength={200}
-                      className="w-full rounded-lg border border-base-300 bg-base-100 px-3 py-2 text-sm text-base-content placeholder:text-base-content/40 focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400"
-                    />
-                  </div>
-                </div>
-
-                <div className="mt-5 flex gap-2.5">
                   <button
                     type="button"
                     onClick={() => setCoinTarget(null)}
-                    className="flex-1 rounded-lg border border-base-300 px-3 py-2 text-sm font-semibold text-base-content transition-colors hover:bg-base-200"
+                    className="grid size-8 place-items-center rounded-lg text-base-content/40 transition-colors hover:bg-base-200"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+
+                <div className="space-y-5 px-5 py-5">
+                  {/* Amount */}
+                  <div>
+                    <label className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-base-content/45">Amount</label>
+                    <div className="relative">
+                      <Coins className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-base-content/35" />
+                      <input
+                        type="number"
+                        min={1}
+                        max={10000}
+                        value={coinAmount}
+                        onChange={(e) => setCoinAmount(e.target.value)}
+                        placeholder="0"
+                        autoFocus
+                        className="h-12 w-full rounded-xl border border-base-300 bg-base-200/40 pl-10 pr-16 text-lg font-bold tabular-nums text-base-content placeholder:text-base-content/25 focus:border-primary/50 focus:bg-base-100 focus:outline-none focus:ring-2 focus:ring-primary/15"
+                      />
+                      <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-base-content/40">coins</span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {[50, 100, 250, 500, 1000].map((preset) => {
+                        const active = Number(coinAmount) === preset;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setCoinAmount(String(preset))}
+                            className={`rounded-lg px-3 py-1 text-xs font-semibold tabular-nums transition ring-1 ${
+                              active ? "bg-primary/10 text-primary ring-primary/30" : "bg-base-100 text-base-content/55 ring-base-300 hover:ring-primary/25"
+                            }`}
+                          >
+                            {preset.toLocaleString("en-IN")}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Reason */}
+                  <div>
+                    <label className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-base-content/45">Reason</label>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                      {COIN_GRANT_REASONS.map((r) => {
+                        const active = coinReasonType === r.value;
+                        return (
+                          <button
+                            key={r.value}
+                            type="button"
+                            onClick={() => setCoinReasonType(r.value)}
+                            className={`flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-left text-xs font-medium transition ring-1 ${
+                              active ? "bg-primary/10 text-primary ring-primary/30" : "bg-base-100 text-base-content/60 ring-base-300 hover:ring-primary/25"
+                            }`}
+                          >
+                            <span>{r.emoji}</span>
+                            <span className="truncate">{r.label}</span>
+                            {active && <CheckCircle2 className="ml-auto size-3.5 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Note */}
+                  <div>
+                    <label className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-base-content/45">
+                      Note <span className="normal-case tracking-normal font-normal text-base-content/35">(optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={coinNote}
+                      onChange={(e) => setCoinNote(e.target.value)}
+                      placeholder="e.g. Diwali campaign winner"
+                      maxLength={200}
+                      className="h-10 w-full rounded-xl border border-base-300 bg-base-200/40 px-3 text-sm text-base-content placeholder:text-base-content/35 focus:border-primary/50 focus:bg-base-100 focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex gap-2.5 border-t border-base-200 bg-base-200/30 px-5 py-4">
+                  <button
+                    type="button"
+                    onClick={() => setCoinTarget(null)}
+                    className="flex-1 rounded-xl px-3 py-2.5 text-sm font-semibold text-base-content/70 ring-1 ring-base-300 transition-colors hover:bg-base-200"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={handleCreditCoins}
-                    disabled={!coinAmount || Number(coinAmount) <= 0 || isCreditPending}
-                    className="flex-1 rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-amber-600 disabled:opacity-60"
+                    disabled={!coinAmount || Number(coinAmount) <= 0 || Number(coinAmount) > 10000 || !coinReasonType || isCreditPending}
+                    className="flex-[1.4] rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-content transition-colors hover:bg-primary/90 disabled:opacity-40"
                   >
-                    {isCreditPending ? <Loader2 className="mx-auto size-4 animate-spin" /> : `Grant ${coinAmount || 0} Coins`}
+                    {isCreditPending
+                      ? <Loader2 className="mx-auto size-4 animate-spin" />
+                      : `Grant ${Number(coinAmount) > 0 ? Number(coinAmount).toLocaleString("en-IN") : ""} coins`.replace("  ", " ")}
                   </button>
                 </div>
               </div>
@@ -4454,13 +4525,37 @@ function AdvertisementsPanel() {
   );
 }
 
+const COIN_SOURCE_TABS = [
+  { key: "all", label: "All" },
+  { key: "admin", label: "Admin grants" },
+  { key: "system", label: "System syncs" },
+];
+
+const COIN_ROW_GRID = "md:grid-cols-[minmax(0,1.6fr)_88px_minmax(0,1.5fr)_minmax(0,1.2fr)_100px_128px]";
+
 function CoinHistoryPanel() {
   const [page, setPage] = useState(1);
+  const [source, setSource] = useState("all");
+  const [reasonType, setReasonType] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ["adminCoinHistory", page],
+    queryKey: ["adminCoinHistory", page, source, reasonType, search],
     queryFn: async () => {
-      const response = await axiosInstance.get("/admin/coin-history", { params: { page, limit: 20 } });
+      const params = { page, limit: 20 };
+      if (source !== "all") params.source = source;
+      if (reasonType) params.reasonType = reasonType;
+      if (search) params.search = search;
+      const response = await axiosInstance.get("/admin/coin-history", { params });
       return response.data?.data;
     },
     placeholderData: keepPreviousData,
@@ -4468,95 +4563,237 @@ function CoinHistoryPanel() {
 
   const transactions = data?.transactions || [];
   const pagination = data?.pagination || { page: 1, totalPages: 1, total: 0 };
-  const totalCoinsGranted = data?.totalCoinsGranted || 0;
+  const totalCoins = data?.totalCoinsGranted || 0;
+  const counts = data?.counts || { admin: 0, system: 0 };
+  const tabCount = { all: counts.admin + counts.system, admin: counts.admin, system: counts.system };
+  const hasFilters = Boolean(search || reasonType || source !== "all");
+
+  const stats = [
+    { label: hasFilters ? "Coins in view" : "Coins credited", value: totalCoins, tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400", icon: Coins },
+    { label: "Admin grants", value: counts.admin, tone: "bg-primary/10 text-primary", icon: ShieldCheck },
+    { label: "System syncs", value: counts.system, tone: "bg-base-200 text-base-content/60", icon: RefreshCw },
+  ];
+
+  const clearFilters = () => {
+    setSearchInput("");
+    setSearch("");
+    setReasonType("");
+    setSource("all");
+    setPage(1);
+  };
 
   return (
-    <div className="rounded-2xl border border-base-300 bg-base-100 shadow-sm">
-      <div className="flex items-center justify-between border-b border-base-300 p-4 sm:p-5">
-        <div className="flex items-center gap-2">
-          <div className="grid size-9 place-items-center rounded-xl bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400">
-            <Sparkles className="size-4" />
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-lg font-bold">Coin Grants</h2>
+        <p className="mt-0.5 text-xs text-base-content/45">Coins credited by admins and by wallet synchronisation</p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {stats.map((stat) => {
+          const Icon = stat.icon;
+          return (
+            <div key={stat.label} className="flex items-center gap-3 rounded-2xl border border-base-200 bg-base-100 p-4 shadow-sm">
+              <div className={`grid size-10 shrink-0 place-items-center rounded-xl ${stat.tone}`}>
+                <Icon className="size-4.5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xl font-bold leading-tight tabular-nums text-base-content">{stat.value.toLocaleString("en-IN")}</p>
+                <p className="text-[11px] text-base-content/45">{stat.label}</p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-base-200 bg-base-100 shadow-sm">
+        {/* Toolbar */}
+        <div className="flex flex-col gap-3 border-b border-base-200 p-3 sm:p-4 lg:flex-row lg:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-base-content/35" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Search recipient, granted by, or reason…"
+              className="h-10 w-full rounded-xl border border-base-300 bg-base-200/40 pl-9 pr-9 text-sm text-base-content placeholder:text-base-content/35 focus:border-primary/50 focus:bg-base-100 focus:outline-none focus:ring-2 focus:ring-primary/15"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => setSearchInput("")}
+                className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-base-content/40 hover:bg-base-200"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
           </div>
-          <div>
-            <h2 className="font-semibold text-base-content">Coin Grant History</h2>
-            <p className="text-xs text-base-content/60">{pagination.total} grants · {totalCoinsGranted.toLocaleString("en-IN")} total coins</p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={reasonType}
+              onChange={(e) => { setReasonType(e.target.value); setPage(1); }}
+              className="h-10 rounded-xl border border-base-300 bg-base-200/40 px-3 pr-8 text-sm text-base-content focus:border-primary/50 focus:outline-none"
+            >
+              <option value="">All reasons</option>
+              {COIN_GRANT_REASONS.map((r) => (
+                <option key={r.value} value={r.value}>{r.emoji} {r.label}</option>
+              ))}
+            </select>
+
+            <div className="flex gap-0.5 rounded-xl bg-base-200/60 p-1">
+              {COIN_SOURCE_TABS.map((tab) => {
+                const active = source === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => { setSource(tab.key); setPage(1); }}
+                    className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                      active ? "bg-base-100 text-base-content shadow-sm" : "text-base-content/50 hover:text-base-content/70"
+                    }`}
+                  >
+                    {tab.label}
+                    <span className={`rounded-md px-1.5 text-[10px] tabular-nums ${active ? "bg-base-200 text-base-content/70" : "text-base-content/40"}`}>
+                      {tabCount[tab.key]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-base-200 bg-base-200/40 text-xs uppercase tracking-wider text-base-content/60">
-              <th className="px-4 py-3 sm:px-5">USER</th>
-              <th className="px-4 py-3">COINS</th>
-              <th className="px-4 py-3">REASON</th>
-              <th className="px-4 py-3">BALANCE AFTER</th>
-              <th className="px-4 py-3">DATE</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-base-200">
-            {isLoading ? (
-              <tr>
-                <td colSpan={5} className="px-5 py-10 text-center">
-                  <Loader2 className="mx-auto size-6 animate-spin text-primary" />
-                </td>
-              </tr>
-            ) : transactions.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-5 py-10 text-center text-sm text-base-content/60">
-                  No coin grants yet.
-                </td>
-              </tr>
+        {/* Column headers */}
+        <div className={`hidden gap-4 border-b border-base-200 bg-base-200/30 px-5 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-base-content/40 md:grid ${COIN_ROW_GRID}`}>
+          <span>Recipient</span>
+          <span>Coins</span>
+          <span>Reason</span>
+          <span>Granted by</span>
+          <span className="text-right">Balance after</span>
+          <span className="text-right">Date</span>
+        </div>
+
+        {isLoading ? (
+          <div className="flex flex-col items-center justify-center gap-3 py-16">
+            <Loader2 className="size-6 animate-spin text-primary/50" />
+            <p className="text-xs text-base-content/40">Loading coin history…</p>
+          </div>
+        ) : transactions.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-16">
+            <div className="grid size-12 place-items-center rounded-2xl bg-primary/10">
+              {hasFilters ? <Search className="size-5 text-primary/60" /> : <Coins className="size-5 text-primary/60" />}
+            </div>
+            <p className="text-sm font-medium text-base-content/50">{hasFilters ? "No grants match these filters" : "No coin grants yet"}</p>
+            {hasFilters ? (
+              <button type="button" onClick={clearFilters} className="text-xs font-semibold text-primary hover:underline">
+                Clear filters
+              </button>
             ) : (
-              transactions.map((tx) => (
-                <tr key={tx._id} className="hover:bg-base-200/70">
-                  <td className="px-4 py-3 sm:px-5">
-                    <div className="flex items-center gap-3">
-                      <UserAvatar src={tx.user?.profilePic} name={tx.user?.fullName} sizeClass="size-8" userId={tx.user?._id} />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-base-content">{tx.user?.fullName || "Unknown"}</p>
-                        <p className="truncate text-xs text-base-content/60">{tx.user?.email || "—"}</p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-700 dark:bg-amber-900/20 dark:text-amber-400">
-                      +{tx.amount}
-                    </span>
-                  </td>
-                  <td className="max-w-[240px] truncate px-4 py-3 text-base-content/70">{tx.description || "—"}</td>
-                  <td className="px-4 py-3 text-base-content/70">{tx.balanceAfter} coins</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-base-content/70">{formatDate(tx.createdAt)}</td>
-                </tr>
-              ))
+              <p className="text-xs text-base-content/35">Grant coins from a user's row in the Users tab.</p>
             )}
-          </tbody>
-        </table>
-      </div>
+          </div>
+        ) : (
+          <div className={`divide-y divide-base-200/70 transition-opacity ${isFetching ? "opacity-60" : ""}`}>
+            {transactions.map((tx) => {
+              const deleted = !tx.user;
+              const isAdmin = tx.source === "admin";
+              const reasonMeta = COIN_GRANT_REASONS.find((r) => r.value === tx.metadata?.reasonType);
+              const reasonText = reasonMeta ? null : (tx.description || "—").replace(/^Admin bonus:\s*/, "");
+              return (
+                <div
+                  key={tx._id}
+                  className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2.5 px-4 py-3.5 transition-colors hover:bg-base-200/30 sm:px-5 ${COIN_ROW_GRID}`}
+                >
+                  {/* Recipient */}
+                  <div className="flex min-w-0 items-center gap-3">
+                    {deleted ? (
+                      <div className="grid size-9 shrink-0 place-items-center rounded-full bg-base-200 text-base-content/30">
+                        <UserIcon className="size-4" />
+                      </div>
+                    ) : (
+                      <UserAvatar src={tx.user.profilePic} name={tx.user.fullName} sizeClass="size-9" userId={tx.user._id} />
+                    )}
+                    <div className="min-w-0">
+                      <p className={`truncate text-sm font-semibold ${deleted ? "italic text-base-content/40" : "text-base-content"}`}>
+                        {deleted ? "Deleted account" : tx.user.fullName}
+                      </p>
+                      <p className="truncate text-[11px] text-base-content/45">{deleted ? "User no longer exists" : tx.user.email}</p>
+                    </div>
+                  </div>
 
-      <div className="flex items-center justify-between border-t border-base-300 px-4 py-3 sm:px-5">
-        <p className="text-xs text-base-content/60">
-          Page {pagination.page} of {pagination.totalPages}
-          {isFetching ? " · updating..." : ""}
-        </p>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1}
-            className="rounded-lg border border-base-300 p-1.5 text-base-content/60 transition-colors hover:bg-base-200 disabled:opacity-40"
-          >
-            <ChevronLeft className="size-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
-            disabled={page >= pagination.totalPages}
-            className="rounded-lg border border-base-300 p-1.5 text-base-content/60 transition-colors hover:bg-base-200 disabled:opacity-40"
-          >
-            <ChevronRight className="size-4" />
-          </button>
+                  {/* Coins */}
+                  <div className="justify-self-end md:justify-self-start">
+                    <span className="inline-flex items-center rounded-lg bg-emerald-500/10 px-2.5 py-1 text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                      +{tx.amount.toLocaleString("en-IN")}
+                    </span>
+                  </div>
+
+                  {/* Reason */}
+                  <div className="col-span-2 min-w-0 md:col-span-1">
+                    {reasonMeta ? (
+                      <div className="min-w-0">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-base-200/70 px-2 py-0.5 text-[11px] font-semibold text-base-content/75">
+                          <span>{reasonMeta.emoji}</span>{reasonMeta.label}
+                        </span>
+                        {tx.metadata?.note && (
+                          <p className="mt-1 truncate text-[11px] text-base-content/50" title={tx.metadata.note}>{tx.metadata.note}</p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="truncate text-xs text-base-content/55" title={reasonText}>{reasonText}</p>
+                    )}
+                  </div>
+
+                  {/* Granted by */}
+                  <div className="col-span-2 flex min-w-0 items-center gap-2 md:col-span-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-base-content/35 md:hidden">By</span>
+                    {isAdmin ? (
+                      <>
+                        <UserAvatar src={tx.grantedByUser?.profilePic} name={tx.grantedByName} sizeClass="size-6" />
+                        <p className="min-w-0 truncate text-xs font-medium text-base-content/80">{tx.grantedByName}</p>
+                      </>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-base-200/70 px-2 py-0.5 text-[11px] font-medium text-base-content/50">
+                        <RefreshCw className="size-3" /> System
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Balance + date */}
+                  <p className="text-[11px] tabular-nums text-base-content/50 md:text-right md:text-xs">
+                    <span className="md:hidden">Balance </span>{tx.balanceAfter.toLocaleString("en-IN")}
+                  </p>
+                  <p className="justify-self-end whitespace-nowrap text-right text-[11px] text-base-content/40 md:text-xs">{formatDate(tx.createdAt)}</p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Pagination */}
+        <div className="flex items-center justify-between border-t border-base-200 px-4 py-3 sm:px-5">
+          <p className="text-xs tabular-nums text-base-content/45">
+            Page {pagination.page} of {Math.max(1, pagination.totalPages)} · {pagination.total} {pagination.total === 1 ? "entry" : "entries"}
+          </p>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={page <= 1}
+              className="grid size-8 place-items-center rounded-lg text-base-content/60 ring-1 ring-base-300 transition-colors hover:bg-base-200 disabled:opacity-30"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
+              disabled={page >= pagination.totalPages}
+              className="grid size-8 place-items-center rounded-lg text-base-content/60 ring-1 ring-base-300 transition-colors hover:bg-base-200 disabled:opacity-30"
+            >
+              <ChevronRight className="size-4" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -5014,6 +5251,7 @@ function PgOwnersPanel() {
   const [statusFilter, setStatusFilter] = useState("pending");
   const [rejectingId, setRejectingId] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [expandedId, setExpandedId] = useState(null);
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["adminPgOwners", statusFilter],
@@ -5051,137 +5289,293 @@ function PgOwnersPanel() {
 
   const users = data || [];
 
+  const STATUS_TABS = [
+    { key: "pending", label: "Pending", icon: Clock, color: "text-amber-600 bg-amber-50 ring-amber-200/60" },
+    { key: "approved", label: "Approved", icon: CheckCircle2, color: "text-emerald-600 bg-emerald-50 ring-emerald-200/60" },
+    { key: "rejected", label: "Rejected", icon: X, color: "text-red-500 bg-red-50 ring-red-200/60" },
+  ];
+
+  const AMENITY_ICONS = {
+    WiFi: "📶", AC: "❄️", Laundry: "👕", Parking: "🅿️", "Power Backup": "🔋",
+    "Water Purifier": "💧", CCTV: "📹", "Security Guard": "🛡️", TV: "📺",
+    Fridge: "🧊", Microwave: "🍳", "Cooking Allowed": "🍳", Gym: "💪",
+    "Study Room": "📚", Geyser: "🚿",
+  };
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-bold">PG Owner Applications</h2>
-        <div className="flex gap-1.5">
-          {["pending", "approved", "rejected"].map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setStatusFilter(s)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition-colors ${
-                statusFilter === s ? "bg-primary text-white" : "bg-base-200 text-base-content/60 hover:bg-base-300"
-              }`}
-            >
-              {s}
-            </button>
-          ))}
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-lg font-bold">PG Owner Applications</h2>
+          <p className="text-xs text-base-content/45 mt-0.5">Review and manage PG/hostel owner registrations</p>
+        </div>
+        <div className="flex rounded-xl bg-base-200/60 p-1 gap-0.5">
+          {STATUS_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = statusFilter === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setStatusFilter(tab.key)}
+                className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all ${
+                  active ? "bg-base-100 shadow-sm text-base-content" : "text-base-content/50 hover:text-base-content/70"
+                }`}
+              >
+                <Icon className="size-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
+      {/* Count badge */}
+      {!isLoading && (
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium text-base-content/40">
+            {users.length} {statusFilter} application{users.length !== 1 ? "s" : ""}
+          </span>
+          <div className="flex-1 border-t border-base-200" />
+        </div>
+      )}
+
       {isLoading ? (
-        <div className="flex justify-center py-8">
-          <Loader2 className="size-6 animate-spin text-base-content/40" />
+        <div className="flex flex-col items-center justify-center py-16 gap-3">
+          <Loader2 className="size-7 animate-spin text-primary/40" />
+          <p className="text-xs text-base-content/40">Loading applications...</p>
         </div>
       ) : users.length === 0 ? (
-        <div className="rounded-2xl border border-base-300 bg-base-100 p-8 text-center">
-          <p className="text-sm text-base-content/50">No {statusFilter} PG owner applications</p>
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-base-300 bg-base-100 py-16 gap-3">
+          <div className="grid size-12 place-items-center rounded-2xl bg-base-200/60">
+            <Home className="size-5 text-base-content/30" />
+          </div>
+          <p className="text-sm font-medium text-base-content/40">No {statusFilter} applications</p>
+          <p className="text-xs text-base-content/30">
+            {statusFilter === "pending" ? "All caught up — no reviews needed right now" :
+             statusFilter === "approved" ? "No approved PG owners yet" :
+             "No rejected applications"}
+          </p>
         </div>
       ) : (
         <div className="space-y-3">
           {users.map((user) => {
             const pg = user.pgOwnerProfile || {};
+            const isExpanded = expandedId === user._id;
+            const location = [pg.pgLocality, pg.pgCity].filter(Boolean).join(", ");
+            const amenities = pg.amenities || [];
+
             return (
-              <div key={user._id} className="rounded-2xl border border-base-300 bg-base-100 p-4 shadow-sm">
-                <div className="flex items-start gap-3">
-                  <UserAvatar src={user.profilePic} name={user.fullName} sizeClass="size-10" />
+              <div
+                key={user._id}
+                className={`rounded-2xl border bg-base-100 shadow-sm overflow-hidden transition-all ${
+                  statusFilter === "pending" ? "border-amber-200/60" :
+                  statusFilter === "approved" ? "border-emerald-200/50" :
+                  "border-red-200/50"
+                }`}
+              >
+                {/* Card header — always visible */}
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-3 p-4 text-left hover:bg-base-200/30 transition-colors"
+                  onClick={() => setExpandedId(isExpanded ? null : user._id)}
+                >
+                  <UserAvatar src={user.profilePic} name={user.fullName} sizeClass="size-11" />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm font-semibold truncate">{user.fullName}</p>
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        pg.approvalStatus === "approved" ? "bg-success/15 text-success" :
-                        pg.approvalStatus === "rejected" ? "bg-error/15 text-error" :
-                        "bg-amber-100 text-amber-700"
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-sm font-bold truncate">{user.fullName}</p>
+                      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ${
+                        pg.approvalStatus === "approved" ? "bg-emerald-50 text-emerald-600 ring-emerald-200/60" :
+                        pg.approvalStatus === "rejected" ? "bg-red-50 text-red-500 ring-red-200/60" :
+                        "bg-amber-50 text-amber-600 ring-amber-200/60"
                       }`}>
+                        {pg.approvalStatus === "approved" && <CheckCircle2 className="size-2.5" />}
+                        {pg.approvalStatus === "rejected" && <X className="size-2.5" />}
+                        {(!pg.approvalStatus || pg.approvalStatus === "pending") && <Clock className="size-2.5" />}
                         {pg.approvalStatus || "pending"}
                       </span>
                     </div>
-                    <p className="text-xs text-base-content/50">{user.email}{user.mobileNumber ? ` · ${user.mobileNumber}` : ""}</p>
+                    <p className="text-[11px] text-base-content/45 mt-0.5">{user.email}{user.mobileNumber ? ` · ${user.mobileNumber}` : ""}</p>
                   </div>
+                  <div className="hidden sm:flex flex-col items-end gap-1 shrink-0">
+                    <p className="text-sm font-bold text-base-content">{pg.pgName || "Unnamed PG"}</p>
+                    {location && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-base-content/45">
+                        <MapPin className="size-3" />{location}
+                      </span>
+                    )}
+                  </div>
+                  <ChevronRight className={`size-4 text-base-content/30 shrink-0 transition-transform ${isExpanded ? "rotate-90" : ""}`} />
+                </button>
+
+                {/* Quick stats row — always visible on mobile */}
+                <div className="flex items-center gap-3 border-t border-base-200/60 px-4 py-2.5 sm:hidden">
+                  <p className="text-xs font-bold truncate flex-1">{pg.pgName || "Unnamed PG"}</p>
+                  {location && (
+                    <span className="inline-flex items-center gap-1 text-[10px] text-base-content/40 shrink-0">
+                      <MapPin className="size-3" />{location}
+                    </span>
+                  )}
                 </div>
 
-                <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl bg-base-200/50 p-3 text-xs">
-                  <span className="text-base-content/50">PG Name</span>
-                  <span className="font-medium">{pg.pgName || "—"}</span>
-                  <span className="text-base-content/50">Location</span>
-                  <span className="font-medium">{[pg.pgLocality, pg.pgCity].filter(Boolean).join(", ") || "—"}</span>
-                  <span className="text-base-content/50">Total Beds</span>
-                  <span className="font-medium">{pg.totalBeds || "—"}</span>
-                  <span className="text-base-content/50">Gender</span>
-                  <span className="font-medium capitalize">{pg.genderPreference || "Any"}</span>
-                  <span className="text-base-content/50">Price Range</span>
-                  <span className="font-medium">{pg.priceRangeMin && pg.priceRangeMax ? `₹${pg.priceRangeMin.toLocaleString("en-IN")} - ₹${pg.priceRangeMax.toLocaleString("en-IN")}` : "—"}</span>
-                  <span className="text-base-content/50">Ownership</span>
-                  <span className="font-medium capitalize">{pg.propertyOwnership || "—"}</span>
-                  <span className="text-base-content/50">Years Operating</span>
-                  <span className="font-medium">{pg.yearsOperating || "—"}</span>
-                  <span className="text-base-content/50">Food</span>
-                  <span className="font-medium">{pg.foodIncluded ? (pg.foodType || "Included") : "Not included"}</span>
-                  {pg.amenities?.length > 0 && (
-                    <>
-                      <span className="text-base-content/50">Amenities</span>
-                      <span className="font-medium">{pg.amenities.join(", ")}</span>
-                    </>
-                  )}
-                  {pg.idProofType && (
-                    <>
-                      <span className="text-base-content/50">ID Proof</span>
-                      <span className="font-medium">{pg.idProofType}{pg.idProofNumber ? ` — ${pg.idProofNumber}` : ""}</span>
-                    </>
-                  )}
-                  <span className="text-base-content/50">Registered</span>
-                  <span className="font-medium">{pg.registeredAt ? new Date(pg.registeredAt).toLocaleDateString("en-IN") : "—"}</span>
-                </div>
+                {/* Expanded details */}
+                {isExpanded && (
+                  <div className="border-t border-base-200/60">
+                    {/* Key stats cards */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-base-200/40">
+                      {[
+                        { label: "Total Beds", value: pg.totalBeds || "—", icon: "🛏️" },
+                        { label: "Gender", value: pg.genderPreference ? pg.genderPreference.charAt(0).toUpperCase() + pg.genderPreference.slice(1) : "Any", icon: pg.genderPreference === "boys" ? "👦" : pg.genderPreference === "girls" ? "👧" : "👥" },
+                        { label: "Price Range", value: pg.priceRangeMin && pg.priceRangeMax ? `₹${(pg.priceRangeMin / 1000).toFixed(0)}K – ₹${(pg.priceRangeMax / 1000).toFixed(0)}K` : "—", icon: "💰" },
+                        { label: "Years", value: pg.yearsOperating ? `${pg.yearsOperating} yr${pg.yearsOperating > 1 ? "s" : ""}` : "—", icon: "📅" },
+                      ].map((stat) => (
+                        <div key={stat.label} className="bg-base-100 p-3 text-center">
+                          <span className="text-base">{stat.icon}</span>
+                          <p className="text-sm font-bold text-base-content mt-1">{stat.value}</p>
+                          <p className="text-[10px] text-base-content/40 mt-0.5">{stat.label}</p>
+                        </div>
+                      ))}
+                    </div>
 
-                {statusFilter === "pending" && (
-                  <div className="mt-3 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => approve(user._id)}
-                      disabled={isApproving}
-                      className="btn btn-success btn-sm gap-1 flex-1"
-                    >
-                      <CheckCircle2 className="size-3.5" />
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRejectingId(user._id)}
-                      className="btn btn-error btn-outline btn-sm gap-1 flex-1"
-                    >
-                      <X className="size-3.5" />
-                      Reject
-                    </button>
-                  </div>
-                )}
+                    <div className="p-4 space-y-3">
+                      {/* Details grid */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {[
+                          { label: "Full Address", value: pg.pgAddress, icon: MapPin },
+                          { label: "Ownership", value: pg.propertyOwnership, icon: Home },
+                          { label: "Food", value: pg.foodIncluded ? `${(pg.foodType || "included").charAt(0).toUpperCase() + (pg.foodType || "included").slice(1)} food included` : "Not included", icon: Activity },
+                          { label: "ID Proof", value: pg.idProofType ? `${pg.idProofType}${pg.idProofNumber ? ` — ${pg.idProofNumber}` : ""}` : null, icon: ShieldCheck },
+                          { label: "Registered On", value: pg.registeredAt ? new Date(pg.registeredAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : null, icon: Calendar },
+                        ].filter((d) => d.value).map((detail) => {
+                          const Icon = detail.icon;
+                          return (
+                            <div key={detail.label} className="flex items-start gap-2.5 rounded-xl bg-base-200/30 px-3 py-2.5">
+                              <Icon className="size-3.5 text-base-content/35 mt-0.5 shrink-0" />
+                              <div className="min-w-0">
+                                <p className="text-[10px] font-semibold uppercase tracking-wider text-base-content/35">{detail.label}</p>
+                                <p className="text-xs font-medium text-base-content mt-0.5 capitalize">{detail.value}</p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
 
-                {rejectingId === user._id && (
-                  <div className="mt-3 space-y-2 rounded-xl border border-error/20 bg-error/5 p-3">
-                    <textarea
-                      className="textarea textarea-bordered w-full text-sm"
-                      placeholder="Reason for rejection (optional)"
-                      rows={2}
-                      value={rejectReason}
-                      onChange={(e) => setRejectReason(e.target.value)}
-                    />
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => { setRejectingId(null); setRejectReason(""); }}
-                        className="btn btn-ghost btn-sm flex-1"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => reject({ userId: user._id, reason: rejectReason })}
-                        disabled={isRejecting}
-                        className="btn btn-error btn-sm flex-1"
-                      >
-                        Confirm Reject
-                      </button>
+                      {/* Property proof */}
+                      {pg.ownershipProofUrl ? (
+                        <div className="flex items-center gap-3 rounded-xl bg-primary/5 ring-1 ring-primary/15 px-3 py-2.5">
+                          <FileText className="size-4 text-primary shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-base-content/35">Property Proof</p>
+                            <p className="text-xs font-medium text-base-content mt-0.5 capitalize">
+                              {(pg.ownershipProofType || "document").replace(/_/g, " ")}
+                              <span className="text-base-content/40 normal-case"> · {pg.propertyOwnership || "ownership not set"}</span>
+                            </p>
+                          </div>
+                          <a
+                            href={toViewUrl(pg.ownershipProofUrl)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg bg-base-100 px-2.5 py-1.5 text-[11px] font-semibold text-primary ring-1 ring-primary/20 hover:bg-primary/10 transition-colors"
+                          >
+                            <Eye className="size-3.5" /> View
+                          </a>
+                          <a
+                            href={`/api/admin/pg-owners/${user._id}/proof-download`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Download original"
+                            className="grid size-7 place-items-center rounded-lg text-base-content/50 hover:bg-base-200 hover:text-base-content transition-colors"
+                          >
+                            <Download className="size-3.5" />
+                          </a>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2.5 rounded-xl bg-amber-50 ring-1 ring-amber-200/50 px-3 py-2.5">
+                          <AlertTriangle className="size-3.5 text-amber-600 shrink-0" />
+                          <p className="text-xs text-amber-700">No property proof uploaded</p>
+                        </div>
+                      )}
+
+                      {/* Amenities chips */}
+                      {amenities.length > 0 && (
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-base-content/35 mb-2">Amenities</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {amenities.map((a) => (
+                              <span
+                                key={a}
+                                className="inline-flex items-center gap-1 rounded-lg bg-base-200/50 px-2.5 py-1 text-[11px] font-medium text-base-content/70"
+                              >
+                                <span className="text-xs">{AMENITY_ICONS[a] || "✓"}</span>
+                                {a}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Rejection reason display */}
+                      {pg.approvalStatus === "rejected" && pg.rejectionReason && (
+                        <div className="rounded-xl bg-red-50 ring-1 ring-red-200/40 p-3">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-red-400 mb-1">Rejection Reason</p>
+                          <p className="text-xs text-red-700">{pg.rejectionReason}</p>
+                        </div>
+                      )}
+
+                      {/* Action buttons — pending only */}
+                      {statusFilter === "pending" && rejectingId !== user._id && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => approve(user._id)}
+                            disabled={isApproving}
+                            className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600 transition-colors disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="size-4" />
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRejectingId(user._id)}
+                            className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-base-100 px-4 py-2.5 text-sm font-semibold text-red-500 ring-1 ring-red-200 hover:bg-red-50 transition-colors"
+                          >
+                            <X className="size-4" />
+                            Reject
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Reject form */}
+                      {rejectingId === user._id && (
+                        <div className="rounded-xl ring-1 ring-red-200/60 bg-red-50/50 p-3.5 space-y-3">
+                          <p className="text-xs font-semibold text-red-600">Reject this application?</p>
+                          <textarea
+                            className="w-full rounded-xl border border-red-200/60 bg-base-100 px-3 py-2.5 text-sm placeholder:text-base-content/30 focus:outline-none focus:ring-2 focus:ring-red-300/40 resize-none"
+                            placeholder="Reason for rejection (optional)"
+                            rows={2}
+                            value={rejectReason}
+                            onChange={(e) => setRejectReason(e.target.value)}
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => { setRejectingId(null); setRejectReason(""); }}
+                              className="flex-1 rounded-xl bg-base-100 px-3 py-2 text-xs font-semibold text-base-content/60 ring-1 ring-base-300 hover:bg-base-200 transition-colors"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => reject({ userId: user._id, reason: rejectReason })}
+                              disabled={isRejecting}
+                              className="flex-1 rounded-xl bg-red-500 px-3 py-2 text-xs font-semibold text-white hover:bg-red-600 transition-colors disabled:opacity-50"
+                            >
+                              {isRejecting ? "Rejecting..." : "Confirm Reject"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -5292,10 +5686,10 @@ export default function AdminPage() {
           type="button"
           onClick={() => setActiveTab("coins")}
           className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-            activeTab === "coins" ? "bg-amber-500 text-white" : "bg-base-200 text-base-content/70 hover:bg-base-300"
+            activeTab === "coins" ? "bg-primary text-white" : "bg-base-200 text-base-content/70 hover:bg-base-300"
           }`}
         >
-          <Sparkles className="size-4" /> Coins
+          <Coins className="size-4" /> Coins
         </button>
         <button
           type="button"

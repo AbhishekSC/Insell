@@ -312,6 +312,12 @@ export async function updateMyProfile(req, res) {
   }
 }
 
+const OWNERSHIP_PROOF_TYPES = {
+  owned: ["electricity_bill", "property_tax_receipt", "sale_deed"],
+  leased: ["lease_agreement", "electricity_bill"],
+  managed: ["management_agreement", "electricity_bill"],
+};
+
 export async function registerPgOwner(req, res) {
   try {
     const userId = req.user._id;
@@ -319,6 +325,24 @@ export async function registerPgOwner(req, res) {
 
     const existingProfile = (await User.findById(userId).select("pgOwnerProfile").lean())?.pgOwnerProfile;
     const isAlreadyApproved = existingProfile?.approvalStatus === "approved";
+
+    const propertyOwnership = ["owned", "leased", "managed"].includes(body.propertyOwnership) ? body.propertyOwnership : "";
+    const allowedProofTypes = OWNERSHIP_PROOF_TYPES[propertyOwnership] || [];
+    const requestedProofUrl = String(body.ownershipProofUrl || "").trim();
+    const ownershipProofUrl = requestedProofUrl || existingProfile?.ownershipProofUrl || "";
+    const ownershipProofType = allowedProofTypes.includes(body.ownershipProofType)
+      ? body.ownershipProofType
+      : allowedProofTypes.includes(existingProfile?.ownershipProofType) ? existingProfile.ownershipProofType : "";
+
+    if (requestedProofUrl && !/^https:\/\//i.test(requestedProofUrl)) {
+      return sendErrorResponse(res, 400, "Invalid ownership proof document");
+    }
+    if (!isAlreadyApproved) {
+      if (!propertyOwnership) return sendErrorResponse(res, 400, "Select how you hold the property (owned, leased or managed)");
+      if (!ownershipProofType || !ownershipProofUrl) {
+        return sendErrorResponse(res, 400, "Upload a property proof document for verification");
+      }
+    }
 
     const pgProfile = {
       isRegistered: true,
@@ -338,7 +362,9 @@ export async function registerPgOwner(req, res) {
       priceRangeMin: Math.max(0, Number(body.priceRangeMin) || 0),
       priceRangeMax: Math.max(0, Number(body.priceRangeMax) || 0),
       yearsOperating: Math.max(0, Number(body.yearsOperating) || 0),
-      propertyOwnership: ["owned", "leased", "managed"].includes(body.propertyOwnership) ? body.propertyOwnership : "",
+      propertyOwnership,
+      ownershipProofType,
+      ownershipProofUrl: ownershipProofType ? ownershipProofUrl : "",
       idProofType: String(body.idProofType || "").trim(),
       idProofNumber: String(body.idProofNumber || "").trim(),
       registeredAt: new Date(),

@@ -40,6 +40,13 @@ import {
   BatteryCharging,
   Snowflake,
 } from "lucide-react";
+
+const DISLIKE_REASONS = [
+  { key: "wrong_area", label: "Wrong area" },
+  { key: "too_expensive", label: "Too expensive" },
+  { key: "wrong_type", label: "Wrong type" },
+  { key: "not_interested", label: "Not interested" },
+];
 import PostAuthorLink from "./PostAuthorLink";
 import { useStoryOverlay } from "../context/StoryOverlayContext";
 import { useLiveLocation } from "../hooks/useLiveLocation";
@@ -388,6 +395,22 @@ export default React.memo(function PropertyPostCard({
       : [];
   const hasMultiple = slides.length > 1;
   const [activeIdx, setActiveIdx] = useState(0);
+  const [dislikeOpen, setDislikeOpen] = useState(false);
+  const dislikeRef = useRef(null);
+
+  useEffect(() => {
+    if (!dislikeOpen) return undefined;
+    const close = (e) => {
+      if (dislikeRef.current && !dislikeRef.current.contains(e.target)) setDislikeOpen(false);
+    };
+    const onKey = (e) => { if (e.key === "Escape") setDislikeOpen(false); };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [dislikeOpen]);
   const [cardInView, setCardInView] = useState(false);
   const [tapFeedback, setTapFeedback] = useState(null);
   const [likeAnim, setLikeAnim] = useState(false);
@@ -1147,15 +1170,36 @@ export default React.memo(function PropertyPostCard({
           </div>
           <div className="flex items-center gap-2">
             {onNotInterested && (
-              <button
-                type="button"
-                className="relative text-base-content/30 transition hover:text-error/70 group/tip"
-                onClick={(e) => { e.stopPropagation(); onNotInterested(); }}
-                aria-label="Not interested"
-              >
-                <Tip label="Not interested" />
-                <ThumbsDown className="size-[15px]" />
-              </button>
+              <div ref={dislikeRef} className="relative" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  className={`relative transition group/tip ${dislikeOpen ? "text-error/80" : "text-base-content/30 hover:text-error/70"}`}
+                  onClick={() => setDislikeOpen((v) => !v)}
+                  aria-label="Not interested"
+                  aria-expanded={dislikeOpen}
+                >
+                  {!dislikeOpen && <Tip label="Not interested" />}
+                  <ThumbsDown className="size-[15px]" />
+                </button>
+                {dislikeOpen && (
+                  <div className="absolute bottom-full right-0 z-30 mb-2 w-56 rounded-2xl border border-base-200 bg-base-100 p-3 shadow-xl">
+                    <p className="text-xs font-semibold text-base-content">What's off about this one?</p>
+                    <p className="mt-0.5 text-[11px] text-base-content/45">We'll hide it and tune your feed.</p>
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {DISLIKE_REASONS.map((r) => (
+                        <button
+                          key={r.key}
+                          type="button"
+                          onClick={() => { setDislikeOpen(false); onNotInterested(r.key); }}
+                          className="rounded-full border border-base-300 px-2.5 py-1 text-[11px] font-medium text-base-content/75 transition hover:border-error/40 hover:bg-error/5 hover:text-error"
+                        >
+                          {r.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
             {onSave && (
               <button type="button" className={actionBtn} onClick={handleSaveWithAnim} aria-label={isSaved ? "Unsave" : "Save"}>
